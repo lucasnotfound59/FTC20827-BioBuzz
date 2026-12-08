@@ -41,6 +41,9 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
     public static double BLUE_RESET_Y_IN = 0.0;
     public static double BLUE_RESET_HEADING_DEG = 0.0;
 
+    // Turn on in Panels to show the raw gamepad stick axes (controller axis debugging only).
+    public static boolean SHOW_RAW_STICKS = false;
+
     protected Follower follower;
     private GamepadConfig controls;
     private Alliance alliance;
@@ -119,6 +122,11 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
         telemetry.addLine(isResetPoseConfigured()
                 ? "Y: reset odometry to the " + alliance + " reset pose."
                 : "Y reset disabled: fill in the " + alliance + " RESET_* poses (still 0,0,0 placeholders).");
+        if (isPoseUnreferenced()) {
+            telemetry.addLine("WARNING: no AUTO handoff and no Y reset pose - turret auto-aim uses the "
+                    + "START_* guess. Hold D-pad left to lock the turret to the front.");
+        }
+        telemetry.addLine("D-pad left (hold): lock turret to the robot front instead of auto-aim.");
         telemetry.addLine("B: shoot1. X: shoot2. Move a drive stick to cancel.");
         telemetry.addData("B shooting target", shootingTarget(true));
         telemetry.addData("X shooting target", shootingTarget(false));
@@ -164,12 +172,28 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
 
     @Override
     protected final void aimTurret(Turret turret) {
+        // Manual override first: auto-aim is only as good as the odometry pose, and a standalone
+        // TeleOp starts from the configured START_* pose wherever the robot really is. While
+        // D-pad left is held the turret ignores the pose and points at the robot front.
+        if (controls.isTurretLockHeld()) {
+            turret.lockTurret();
+            return;
+        }
         Pose robotPose = follower.pose();
         if (robotPose != null) {
             aimTarget = aimSelector.select(alliance, robotPose.y());
             turret.aimAt(robotPose, aimTarget);
         }
         // No pose yet: keep the last command.
+    }
+
+    /**
+     * True when the odometry has no trustworthy reference: no AUTO handoff and no measured Y
+     * reset pose, so the pose (and therefore the turret aim) is just the configured START_*
+     * guess. Shown on the Driver Station so the drivers know to use the D-pad-left lock.
+     */
+    private boolean isPoseUnreferenced() {
+        return !usingHandoff && !isResetPoseConfigured();
     }
 
     private Pose shootingTarget(boolean first) {
@@ -228,12 +252,17 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
         Pose pose = follower.pose();
         telemetry.addData("Pedro", follower.mode());
         telemetry.addData("Drive frame", stickFrameHint());
-        // Temporary stick diagnostics: up on the left stick must read about y=-1 and left
-        // about x=-1; both reading +1 means the controller axes are flipped, not the robot.
-        telemetry.addData("Raw left stick x (left=-1)", gamepad1.left_stick_x);
-        telemetry.addData("Raw left stick y (up=-1)", gamepad1.left_stick_y);
-        telemetry.addData("Raw right stick x (left=-1)", gamepad1.right_stick_x);
+        // Raw stick axes only when SHOW_RAW_STICKS is switched on in Panels, so these
+        // diagnostic lines do not crowd the match screen. Up on the left stick must read
+        // about y=-1 and left about x=-1; +1 means the controller axes are flipped, not the robot.
+        if (SHOW_RAW_STICKS) {
+            telemetry.addData("Raw left stick x (left=-1)", gamepad1.left_stick_x);
+            telemetry.addData("Raw left stick y (up=-1)", gamepad1.left_stick_y);
+            telemetry.addData("Raw right stick x (left=-1)", gamepad1.right_stick_x);
+        }
         telemetry.addData("Alliance", alliance);
+        telemetry.addData("Turret", controls.isTurretLockHeld() ? "locked to front (D-pad left)"
+                : isPoseUnreferenced() ? "auto-aim from START_* guess - check it" : "auto-aim");
         Pose reset = allianceResetPose();
         telemetry.addData("Y reset pose", String.format(Locale.US, "(%.1f, %.1f, %.0f deg)",
                 reset.x(), reset.y(), Math.toDegrees(reset.heading())));

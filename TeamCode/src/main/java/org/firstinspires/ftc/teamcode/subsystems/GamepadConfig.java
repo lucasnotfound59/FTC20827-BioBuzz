@@ -52,6 +52,15 @@ public final class GamepadConfig {
         return gamepad1.right_stick_x;
     }
 
+    /**
+     * D-pad left (hold): manual turret override, locks the turret to the robot front instead
+     * of auto-aiming. Auto-aim trusts odometry; when the pose is wrong (no AUTO handoff, Y reset
+     * not configured, wheel slip) this is the driver's only way to get a predictable turret.
+     */
+    public boolean isTurretLockHeld() {
+        return gamepad1.dpad_left;
+    }
+
     /** D-pad right (press): switch between field-centric and robot-centric driving. */
     public boolean isDriveModeToggleHeld() {
         return gamepad1.dpad_right;

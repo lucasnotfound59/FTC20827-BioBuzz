@@ -177,6 +177,8 @@ public abstract class BaseAuto extends CommandOpMode {
         addPoseTelemetry();
         telemetry.addData("Follower mode", follower.getMode());
         telemetry.addData("Path completion", follower.getCompletion());
+        // Same wording as the TeleOp so a missing shooter is obvious on the Driver Station.
+        telemetry.addData("Shooter", shooter.isAvailable() ? "ready" : "no hardware - shooting skipped");
         telemetry.addData("Shooter Velocity Command", shooter.getCommandedVelocity());
         telemetry.addData("Shooter Encoder Mismatch", shooter.isEncoderMismatch());
         telemetry.addData("Turret hold", endGuardTripped ? "released" : turret.getHoldStatus());
@@ -410,6 +412,14 @@ public abstract class BaseAuto extends CommandOpMode {
      * interruption stops the intake and flywheel and closes the gate.
      */
     protected final Command shoot(double feedSeconds) {
+        // With the shooter off the robot canOpenGate() is always false, so the wait below would
+        // never finish and the whole routine would stall at its first shooting point. Shooter
+        // hardware is looked up once in INIT and cannot appear later, so drop the shot here and
+        // let the routine carry on with its paths (turret-only / maintenance testing).
+        if (!shooter.isAvailable()) {
+            setupWarnings.add("Shooter hardware missing: shoot steps are skipped, paths still run");
+            return new InstantCommand();
+        }
         return new SequentialCommandGroup(
                 spinUp(),
                 new InstantCommand(() -> {

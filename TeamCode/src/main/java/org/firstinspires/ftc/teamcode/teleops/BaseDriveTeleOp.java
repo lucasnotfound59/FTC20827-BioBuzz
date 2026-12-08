@@ -162,7 +162,8 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
 
     /**
      * Runs every loop. Continuously auto-aims the turret at the alliance CELL from the
-     * current odometry coordinates; there is no manual override.
+     * current odometry coordinates. The only manual override is holding D-pad left, which
+     * locks the turret to the robot front (for when the odometry pose cannot be trusted).
      */
     protected abstract void aimTurret(Turret turret);
 
