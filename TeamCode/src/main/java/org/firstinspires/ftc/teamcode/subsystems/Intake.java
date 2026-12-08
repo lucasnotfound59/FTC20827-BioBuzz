@@ -10,7 +10,14 @@ import com.seattlesolvers.solverslib.command.SubsystemBase;
 
 import org.jetbrains.annotations.NotNull;
 
-/** Owns the intake motor and continuous-rotation splitter servo. */
+/**
+ * Owns the intake motor and continuous-rotation splitter servo.
+ *
+ * <p>Both devices are optional: when the intake is off the robot (maintenance, testing without
+ * it) a missing device disables just that part instead of crashing INIT. With no intake motor
+ * {@link #isAvailable()} is false and power commands no-op; splitter commands no-op without
+ * the splitter servo. The OpMode telemetry shows the disabled state.
+ */
 @Configurable
 public final class Intake extends SubsystemBase {
     // Shared commanded power, limited to [-1, 1] by setPower(); tune in Panels.
@@ -33,15 +40,26 @@ public final class Intake extends SubsystemBase {
     private double commandedPower;
 
     public Intake(@NotNull final HardwareMap hMap) {
-        intake = hMap.get(DcMotorEx.class, "intake");
-        splitter = hMap.get(Servo.class, "splitter");
-        splitter.setDirection(Servo.Direction.FORWARD);
-        stopSplitter();
-        intake.setDirection(DcMotorSimple.Direction.REVERSE);
-        intake.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
-        intake.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        // tryGet returns null for a disconnected device so the OpMode still runs without it.
+        intake = hMap.tryGet(DcMotorEx.class, "intake");
+        splitter = hMap.tryGet(Servo.class, "splitter");
+
+        if (splitter != null) {
+            splitter.setDirection(Servo.Direction.FORWARD);
+            stopSplitter();
+        }
+        if (intake != null) {
+            intake.setDirection(DcMotorSimple.Direction.REVERSE);
+            intake.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+            intake.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        }
 
         stop();
+    }
+
+    /** True when the intake motor is configured; false means the intake is off the robot. */
+    public boolean isAvailable() {
+        return intake != null;
     }
 
     public void runIntake() {
@@ -63,6 +81,9 @@ public final class Intake extends SubsystemBase {
     }
 
     public void setPower(double power) {
+        if (intake == null) {
+            return;
+        }
         double limitedPower = Math.max(-1.0, Math.min(1.0, power));
         intake.setPower(limitedPower);
         commandedPower = limitedPower;
@@ -82,6 +103,9 @@ public final class Intake extends SubsystemBase {
 
     /** Returns whether a timed movement was started; active movements cannot be replaced. */
     private boolean setSplitterPosition(double position, double seconds) {
+        if (splitter == null) {
+            return false;
+        }
         if (isSplitterMoving()) {
             return false;
         }
@@ -100,9 +124,12 @@ public final class Intake extends SubsystemBase {
     }
 
     public void stopSplitter() {
+        splitterDeadline = 0;
+        if (splitter == null) {
+            return;
+        }
         double neutral = Double.isFinite(SPLITTER_STOP_POSITION) ? SPLITTER_STOP_POSITION : 0.5;
         splitter.setPosition(Math.max(0.0, Math.min(1.0, neutral)));
-        splitterDeadline = 0;
     }
 
     @Override
@@ -118,6 +145,6 @@ public final class Intake extends SubsystemBase {
     }
 
     public double getPower() {
-        return intake.getPower();
+        return intake == null ? Double.NaN : intake.getPower();
     }
 }

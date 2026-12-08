@@ -71,7 +71,7 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
         splitterButtonWasHeld = controls.isSplitterHeld();
     }
 
-    /** AUTO left a usable turret position (it is NaN when AUTO could not read the feedback wire). */
+    /** AUTO left a usable turret position (it is NaN when AUTO never aimed the turret). */
     private boolean hasTurretHandoff() {
         return turretHandoff != null && Double.isFinite(turretHandoff.turretPosition);
     }
@@ -95,12 +95,11 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
         boolean fireHeld = controls.isFireHeld();
         if (controls.isSpinUpHeld() || fireHeld) {
             shooter.shoot();
-            aimTurret(turret);
         } else {
             shooter.stopFlywheel();
-            // Back to the position held at START (hand placement or AUTO handoff), or the front.
-            turret.returnHome();
         }
+        // Runs every loop: continuous coordinate auto-aim at the alliance CELL, no overrides.
+        aimTurret(turret);
 
         // Feed only while shooting is requested and the flywheel is fast enough. Once the shot
         // ends, the gate check owns the gate, intake and preshooter until it finishes.
@@ -134,6 +133,7 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
         }
 
         addDriveTelemetry();
+        telemetry.addData("Shooter", shooter.isAvailable() ? "ready" : "no hardware - shooting disabled");
         telemetry.addData("Shooter Left Power Actual", shooter.getLeftPower());
         telemetry.addData("Shooter Right Power Actual", shooter.getRightPower());
         telemetry.addData("Shooter Velocity Command", shooter.getCommandedVelocity());
@@ -142,6 +142,9 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
         telemetry.addData("Shooter Encoder Mismatch", shooter.isEncoderMismatch());
         telemetry.addData("Turret hold", turret.getHoldStatus());
         telemetry.addData("Turret angle command (deg)", turret.getCommandedAngleDegrees());
+        telemetry.addData("Turret servo command", turret.getCommandedPosition());
+        telemetry.addData("Turret trim", turret.getTrimCorrection());
+        telemetry.addData("Intake", intake.isAvailable() ? "ready" : "no hardware - intake disabled");
         telemetry.addData("Intake Power Command", intake.getCommandedPower());
         telemetry.addData("Intake Power Actual", intake.getPower());
         telemetry.addData("Splitter rotation command", splitterDeployed ? "deploy" : "retract / initially stopped");
@@ -157,7 +160,10 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
     protected void beforeDriveRun() {
     }
 
-    /** Points the turret while RB/RT is held (auto-aim, or the D-pad-left front lock). */
+    /**
+     * Runs every loop. Continuously auto-aims the turret at the alliance CELL from the
+     * current odometry coordinates; there is no manual override.
+     */
     protected abstract void aimTurret(Turret turret);
 
     protected abstract void stopDrive();

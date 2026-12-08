@@ -52,11 +52,6 @@ public final class GamepadConfig {
         return gamepad1.right_stick_x;
     }
 
-    /** D-pad left (hold, with RB/RT): lock the turret to the robot front instead of auto-aiming. */
-    public boolean isTurretLock() {
-        return gamepad1.dpad_left;
-    }
-
     /** D-pad right (press): switch between field-centric and robot-centric driving. */
     public boolean isDriveModeToggleHeld() {
         return gamepad1.dpad_right;

@@ -82,6 +82,10 @@ public abstract class BaseAuto extends CommandOpMode {
     protected Intake intake;
     protected Gate gate;
     private Turret turret;
+    // Picks the alliance CELL to aim at, keeping it across the midline (see Points.CellSelector).
+    private final Points.CellSelector aimSelector = new Points.CellSelector();
+    // CELL the turret is currently aiming at; null until the first valid pose.
+    private Pose aimTarget;
     private final ElapsedTime autoTimer = new ElapsedTime();
     private final Set<String> setupWarnings = new LinkedHashSet<>();
     private Pose startFieldPose;
@@ -139,6 +143,7 @@ public abstract class BaseAuto extends CommandOpMode {
 
     @Override
     public final void preRun() {
+        // Holds the hand-placed position only until the first loop's aim command.
         turret.holdCurrentPosition();
         // Discard whatever the odometry picked up while the robot was being placed.
         follower.setPose(startFieldPose);
@@ -157,6 +162,14 @@ public abstract class BaseAuto extends CommandOpMode {
         }
         super.run();
 
+        // Continuous self-aim from the live odometry pose, no overrides. Skipped once the
+        // end guard has released the turret so nothing re-powers it before TELEOP (G403).
+        Pose aimPose = follower.getPose();
+        if (!endGuardTripped && aimPose != null) {
+            aimTarget = aimSelector.select(alliance, aimPose.y());
+            turret.aimAt(aimPose, aimTarget);
+        }
+
         telemetry.addData("Alliance", alliance);
         telemetry.addData("AUTO time left (s)", secondsLeft());
         telemetry.addData("Routine running", routine.isScheduled());
@@ -167,6 +180,14 @@ public abstract class BaseAuto extends CommandOpMode {
         telemetry.addData("Shooter Velocity Command", shooter.getCommandedVelocity());
         telemetry.addData("Shooter Encoder Mismatch", shooter.isEncoderMismatch());
         telemetry.addData("Turret hold", endGuardTripped ? "released" : turret.getHoldStatus());
+        telemetry.addData("Turret angle command (deg)", turret.getCommandedAngleDegrees());
+        telemetry.addData("Turret servo command", turret.getCommandedPosition());
+        telemetry.addData("Turret trim", turret.getTrimCorrection());
+        if (aimTarget != null) {
+            telemetry.addData("Aim target (in)", String.format(Locale.US,
+                    "(%.1f, %.1f)", aimTarget.x(), aimTarget.y()));
+        }
+        telemetry.addData("Intake", intake.isAvailable() ? "ready" : "no hardware - intake disabled");
         telemetry.addData("Intake Power Command", intake.getCommandedPower());
         telemetry.addData("Gate Position Command", gate.getPosition());
         telemetry.addData("Gate close check", gate.getCloseCheckStatus());
@@ -176,8 +197,9 @@ public abstract class BaseAuto extends CommandOpMode {
 
     @Override
     public final void end() {
-        // Lets the Field-Centric TeleOp keep "forward = away from the drivers".
-        AutoHandoff.record(follower.getPose(), alliance, turret.getHeldPosition());
+        // Lets the Field-Centric TeleOp keep "forward = away from the drivers". The turret
+        // handoff is the last aimed command, so TeleOp holds where AUTO was actually pointing.
+        AutoHandoff.record(follower.getPose(), alliance, turret.getCommandedPosition());
         CommandScheduler.getInstance().cancelAll();
         stopAll();
     }

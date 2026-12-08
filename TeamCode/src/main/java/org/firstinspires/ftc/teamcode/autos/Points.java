@@ -34,10 +34,9 @@ public final class Points {
         };
     }
 
-    /** Selects the alliance's CELL in the audience or scoring half of the Pedro field. */
-    public static Pose cellTarget(Alliance alliance, double fieldY) {
-        return cellTarget(alliance, fieldY < Alliance.FIELD_SIZE / 2);
-    }
+    // Self-aim keeps its CELL until the robot is this far past the field midline (inches),
+    // so odometry noise near the middle cannot flip the turret between the two CELLS.
+    public static double CELL_SWITCH_MARGIN_IN = 6.0;
 
     /** The alliance's CELL in the audience half (y below the midline) or the scoring half. */
     public static Pose cellTarget(Alliance alliance, boolean audienceHalf) {
@@ -45,6 +44,32 @@ public final class Points {
             return (audienceHalf ? Blue.CELL_AUDIENCE : Blue.CELL_SCORING).toPose();
         }
         return (audienceHalf ? Red.CELL_AUDIENCE : Red.CELL_SCORING).toPose();
+    }
+
+    /**
+     * Stateful CELL picker for the turret self-aim: returns the alliance CELL on the robot's
+     * field half, switching only once the robot is CELL_SWITCH_MARGIN_IN past the midline.
+     * TeleOp and AUTO each keep one instance, so odometry noise near the middle cannot flip
+     * the turret between the two CELLS.
+     */
+    public static final class CellSelector {
+        private boolean chosen;
+        private boolean audience;
+
+        /** The alliance CELL to aim at for a robot at fieldY (inches), with midline hysteresis. */
+        public Pose select(Alliance alliance, double fieldY) {
+            double midline = Alliance.FIELD_SIZE / 2;
+            double margin = Math.max(0.0, CELL_SWITCH_MARGIN_IN);
+            if (!chosen) {
+                audience = fieldY < midline;
+                chosen = true;
+            } else if (audience && fieldY > midline + margin) {
+                audience = false;
+            } else if (!audience && fieldY < midline - margin) {
+                audience = true;
+            }
+            return cellTarget(alliance, audience);
+        }
     }
 
     /** A field point Panels can edit (unlike Pedro's immutable {@link Pose}). */
@@ -81,7 +106,9 @@ public final class Points {
         public static Point SHOOT_1 = new Point(54.2913, 22.4016, 90);
         public static Point FLOWER_PREP_1 = new Point(18.779, 50.51, 180);
         public static Point FLOWER_1 = new Point(9.527, 50.47, 180);
-        public static Point SHOOT_2 = new Point(58.0315, 121.65, 90);
+        // Heading 270 faces the HIVE: the route editor's shoot2 path is "constant 90, reverse",
+        // i.e. the robot backs in and shoots facing the cells (both sit at ~270 from this point).
+        public static Point SHOOT_2 = new Point(58.0315, 121.65, 270);
         public static Point FLOWER_PREP_2 = new Point(47.48, 121, 90);
         public static Point FLOWER_2 = new Point(47.48, 129.84, 90);
         public static Point SHOOT_2_RETURN = new Point(61.8937, 127.3268, 270);
@@ -94,7 +121,7 @@ public final class Points {
 
         // Estimated opening centers with the corresponding CELL up. Heading is unused.
         // FIRST manual Fig. 9-10 puts the HIVE centerlines 25.5 inches apart.
-        // Used by the TeleOp turret auto-aim.
+        // Used by the TeleOp and AUTO turret auto-aim.
         public static Point CELL_AUDIENCE = new Point(58.0, 53.0, 0);
         public static Point CELL_SCORING = new Point(58.0, 88.5, 0);
 

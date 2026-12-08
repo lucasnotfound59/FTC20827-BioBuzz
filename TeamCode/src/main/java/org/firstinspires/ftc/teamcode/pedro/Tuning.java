@@ -45,7 +45,6 @@ public final class Tuning {
     public static Procedure octoquadTuner() {
         return new OctoQuadTuner();
     }
-
     @Tuner
     public static Procedure foresightTuner() {
         return new ForesightTuner(Constants::createLocalizer, Constants::createDrivetrain);

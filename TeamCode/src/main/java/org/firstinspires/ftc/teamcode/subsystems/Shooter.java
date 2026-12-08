@@ -10,7 +10,14 @@ import com.seattlesolvers.solverslib.command.SubsystemBase;
 
 import org.jetbrains.annotations.NotNull;
 
-/** Owns the flywheel and preshooter motors. */
+/**
+ * Owns the flywheel and preshooter motors.
+ *
+ * <p>Every motor is optional: when the shooter is off the robot (maintenance, turret-only
+ * testing) a missing device disables just that part instead of crashing INIT. With no flywheel
+ * motors {@link #isAvailable()} is false, nothing spins, and {@link #canOpenGate()} stays
+ * false so the gate never feeds; the OpMode telemetry shows the disabled state.
+ */
 @Configurable
 public final class Shooter extends SubsystemBase {
     // Shared velocity in encoder ticks per second; tune in Panels.
@@ -47,30 +54,44 @@ public final class Shooter extends SubsystemBase {
     private boolean encoderMismatch;
 
     public Shooter(@NotNull final HardwareMap hMap) {
-        shooterLeft = hMap.get(DcMotorEx.class, "shooter");
-        shooterRight = hMap.get(DcMotorEx.class, "shooterRight");
-        preShooter = hMap.get(DcMotor.class, "preShooter");
+        // tryGet returns null for a disconnected device so the OpMode still runs without it.
+        shooterLeft = hMap.tryGet(DcMotorEx.class, "shooter");
+        shooterRight = hMap.tryGet(DcMotorEx.class, "shooterRight");
+        preShooter = hMap.tryGet(DcMotor.class, "preShooter");
 
-        shooterLeft.setDirection(DcMotorSimple.Direction.REVERSE);
-        shooterLeft.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
-        shooterLeft.setPower(0.0);
-
-        shooterRight.setDirection(DcMotorSimple.Direction.FORWARD);
-        shooterRight.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
-        shooterRight.setPower(0.0);
-
-        preShooter.setPower(0.0);
-        preShooter.setDirection(DcMotorSimple.Direction.FORWARD);
-        preShooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
-        preShooter.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        if (shooterLeft != null) {
+            shooterLeft.setDirection(DcMotorSimple.Direction.REVERSE);
+            shooterLeft.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+            shooterLeft.setPower(0.0);
+        }
+        if (shooterRight != null) {
+            shooterRight.setDirection(DcMotorSimple.Direction.FORWARD);
+            shooterRight.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+            shooterRight.setPower(0.0);
+        }
+        if (preShooter != null) {
+            preShooter.setPower(0.0);
+            preShooter.setDirection(DcMotorSimple.Direction.FORWARD);
+            preShooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+            preShooter.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        }
 
         usingPid = USE_PID;
         usingF = USE_F;
-        shooterLeft.setMode(usingPid ? DcMotor.RunMode.RUN_WITHOUT_ENCODER
-                : DcMotor.RunMode.RUN_USING_ENCODER);
-        shooterRight.setMode(usingPid ? DcMotor.RunMode.RUN_WITHOUT_ENCODER
-                : DcMotor.RunMode.RUN_USING_ENCODER);
+        if (shooterLeft != null) {
+            shooterLeft.setMode(usingPid ? DcMotor.RunMode.RUN_WITHOUT_ENCODER
+                    : DcMotor.RunMode.RUN_USING_ENCODER);
+        }
+        if (shooterRight != null) {
+            shooterRight.setMode(usingPid ? DcMotor.RunMode.RUN_WITHOUT_ENCODER
+                    : DcMotor.RunMode.RUN_USING_ENCODER);
+        }
         stop();
+    }
+
+    /** True when both flywheel motors are configured; false means the shooter is off the robot. */
+    public boolean isAvailable() {
+        return shooterLeft != null && shooterRight != null;
     }
 
     public void shoot() {
@@ -79,20 +100,35 @@ public final class Shooter extends SubsystemBase {
 
     // Call after checking shooter speed and opening the gate for feeding.
     public void runPreshooter() {
+        if (preShooter == null) {
+            return;
+        }
         double power = PRESHOOTER_POWER;
         preShooter.setPower(Double.isFinite(power) ? Math.max(-1.0, Math.min(1.0, power)) : 0.0);
     }
 
     public void stopPreshooter() {
+        if (preShooter == null) {
+            return;
+        }
         preShooter.setPower(0.0);
     }
     public void preshooterForIntake(){
+        if (preShooter == null) {
+            return;
+        }
         preShooter.setPower(0.3);
     }
     public void preshooterForOuttake(){
+        if (preShooter == null) {
+            return;
+        }
         preShooter.setPower(-0.5);
     }
     public void setVelocity(double velocity) {
+        if (!isAvailable()) {
+            return;
+        }
         updateControlMode();
         if (velocity == 0.0) {
             stop();
@@ -110,6 +146,9 @@ public final class Shooter extends SubsystemBase {
 
     @Override
     public void periodic() {
+        if (!isAvailable()) {
+            return;
+        }
         updateControlMode();
         if (commandedVelocity == 0.0) {
             return;
@@ -159,13 +198,15 @@ public final class Shooter extends SubsystemBase {
     }
 
     public void stopFlywheel() {
-        if (usingPid) {
-            shooterLeft.setPower(0.0);
-            shooterRight.setPower(0.0);
-        } else {
-            // Use velocity consistently so SDK power caching cannot skip the stop.
-            shooterLeft.setVelocity(0.0);
-            shooterRight.setVelocity(0.0);
+        if (shooterLeft != null && shooterRight != null) {
+            if (usingPid) {
+                shooterLeft.setPower(0.0);
+                shooterRight.setPower(0.0);
+            } else {
+                // Use velocity consistently so SDK power caching cannot skip the stop.
+                shooterLeft.setVelocity(0.0);
+                shooterRight.setVelocity(0.0);
+            }
         }
         commandedVelocity = 0.0;
         measuredVelocity = 0.0;
@@ -223,7 +264,8 @@ public final class Shooter extends SubsystemBase {
 
     /** True when the measured velocity exceeds the gate-opening threshold for a positive target. */
     public boolean canOpenGate() {
-        return commandedVelocity > 0.0 && measuredVelocity > commandedVelocity - OPEN_GATE_TOLERANCE;
+        return isAvailable() && commandedVelocity > 0.0
+                && measuredVelocity > commandedVelocity - OPEN_GATE_TOLERANCE;
     }
 
     /** True while the two shooter encoders disagree; check the wiring. */
@@ -232,18 +274,18 @@ public final class Shooter extends SubsystemBase {
     }
 
     public double getLeftVelocity() {
-        return shooterLeft.getVelocity();
+        return shooterLeft == null ? Double.NaN : shooterLeft.getVelocity();
     }
 
     public double getRightVelocity() {
-        return shooterRight.getVelocity();
+        return shooterRight == null ? Double.NaN : shooterRight.getVelocity();
     }
 
     public double getLeftPower() {
-        return shooterLeft.getPower();
+        return shooterLeft == null ? Double.NaN : shooterLeft.getPower();
     }
 
     public double getRightPower() {
-        return shooterRight.getPower();
+        return shooterRight == null ? Double.NaN : shooterRight.getPower();
     }
 }
