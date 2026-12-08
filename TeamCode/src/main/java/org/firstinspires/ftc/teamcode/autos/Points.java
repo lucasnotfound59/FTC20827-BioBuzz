@@ -108,24 +108,18 @@ public final class Points {
         public static Point START_OUTSIDE_END_ZONE = new Point(64.4134, 134.2953, 270);
         /** Starting location for the Least routine. */
         public static Point START_2 = new Point(-24, 91, 270);
-        // Shooting headings put the front-facing turret toward the HIVE.
-        public static Point SHOOT_1 = new Point(54.2913, 22.4016, 90);
+        // Shooting headings put the rear-facing turret toward the HIVE.
+        public static Point SHOOT_1 = new Point(54.2913, 22.4016, 270);
         public static Point FLOWER_PREP_1 = new Point(18.779, 50.51, 180);
         public static Point FLOWER_1 = new Point(9.527, 50.47, 180);
-        // Heading 270 faces the HIVE: the route editor's shoot2 path is "constant 90, reverse",
-        // i.e. the robot backs in and shoots facing the cells (both sit at ~270 from this point).
-        // Must stay 270 for the turret: both CELLS are straight down-field (-y) from here, and
-        // the turret only reaches +/-90 deg around the robot front. At heading 90 the CELLS would
-        // be directly behind the robot and the turret would sit at its limit, never on target.
-        // Side effect (verify on the field): every AUTO path into SHOOT_2 now turns the robot
-        // toward 270, and line(shoot2, FLOWER_PREP_2 at 90) turns it 180 deg on the way out.
-        public static Point SHOOT_2 = new Point(58.0315, 121.65, 270);
+        // Both CELLS are in the -y direction from here. At heading 90 the rear faces them.
+        public static Point SHOOT_2 = new Point(58.0315, 121.65, 90);
         public static Point FLOWER_PREP_2 = new Point(47.48, 121, 90);
         public static Point FLOWER_2 = new Point(47.48, 129.84, 90);
-        public static Point SHOOT_2_RETURN = new Point(61.8937, 127.3268, 270);
+        public static Point SHOOT_2_RETURN = new Point(61.8937, 127.3268, 90);
         public static Point GARDEN_PREP = new Point(33.0748, 9.2559, 180);
         public static Point GARDEN = new Point(10.9488, 9.7283, 180);
-        public static Point SHOOT_1_RETURN = new Point(61.6181, 17.248, 90);
+        public static Point SHOOT_1_RETURN = new Point(61.6181, 17.248, 270);
         public static Point STOP_1 = new Point(9.5315, 105.1614, 0);
         /** Parking location inside the RED LOADING ZONE. */
         public static Point STOP_2 = new Point(-20, 90, 0);

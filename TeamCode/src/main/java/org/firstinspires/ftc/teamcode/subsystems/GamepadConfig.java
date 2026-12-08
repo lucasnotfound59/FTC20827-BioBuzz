@@ -52,12 +52,8 @@ public final class GamepadConfig {
         return gamepad1.right_stick_x;
     }
 
-    /**
-     * D-pad left (hold): manual turret override, locks the turret to the robot front instead
-     * of auto-aiming. Auto-aim trusts odometry; when the pose is wrong (no AUTO handoff, Y reset
-     * not configured, wheel slip) this is the driver's only way to get a predictable turret.
-     */
-    public boolean isTurretLockHeld() {
+    /** D-pad left (press): toggle between turret auto-aim and rear lock. */
+    public boolean isTurretModeToggleHeld() {
         return gamepad1.dpad_left;
     }
 
@@ -69,11 +65,6 @@ public final class GamepadConfig {
     /** A (press): lowers or raises the Flower splitter. */
     public boolean isSplitterHeld() {
         return gamepad1.a;
-    }
-
-    /** Y (press): resets odometry to the alliance's reset pose. */
-    public boolean isResetPoseHeld() {
-        return gamepad1.y;
     }
 
     /** B: drive to the first shooting position (Field-Centric only). */

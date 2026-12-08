@@ -20,7 +20,6 @@ import com.seattlesolvers.solverslib.pedroCommand.FollowPathCommand;
 import com.seattlesolvers.solverslib.pedroCommand.TurnToCommand;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
-import org.firstinspires.ftc.teamcode.commands.CheckGateAfterShot;
 import org.firstinspires.ftc.teamcode.subsystems.Gate;
 import org.firstinspires.ftc.teamcode.subsystems.Intake;
 import org.firstinspires.ftc.teamcode.subsystems.PathFollower;
@@ -137,14 +136,11 @@ public abstract class BaseAuto extends CommandOpMode {
         telemetry.addLine("4 POLLEN preloaded. The pose below resets to the start pose at START.");
         addPoseTelemetry();
         addWarningTelemetry();
-        turret.showPlacement(telemetry);
         telemetry.update();
     }
 
     @Override
     public final void preRun() {
-        // Holds the hand-placed position only until the first loop's aim command.
-        turret.holdCurrentPosition();
         // Discard whatever the odometry picked up while the robot was being placed.
         follower.setPose(startFieldPose);
         autoTimer.reset();
@@ -181,10 +177,8 @@ public abstract class BaseAuto extends CommandOpMode {
         telemetry.addData("Shooter", shooter.isAvailable() ? "ready" : "no hardware - shooting skipped");
         telemetry.addData("Shooter Velocity Command", shooter.getCommandedVelocity());
         telemetry.addData("Shooter Encoder Mismatch", shooter.isEncoderMismatch());
-        telemetry.addData("Turret hold", endGuardTripped ? "released" : turret.getHoldStatus());
         telemetry.addData("Turret angle command (deg)", turret.getCommandedAngleDegrees());
         telemetry.addData("Turret servo command", turret.getCommandedPosition());
-        telemetry.addData("Turret trim", turret.getTrimCorrection());
         if (aimTarget != null) {
             telemetry.addData("Aim target (in)", String.format(Locale.US,
                     "(%.1f, %.1f)", aimTarget.x(), aimTarget.y()));
@@ -192,16 +186,14 @@ public abstract class BaseAuto extends CommandOpMode {
         telemetry.addData("Intake", intake.isAvailable() ? "ready" : "no hardware - intake disabled");
         telemetry.addData("Intake Power Command", intake.getCommandedPower());
         telemetry.addData("Gate Position Command", gate.getPosition());
-        telemetry.addData("Gate close check", gate.getCloseCheckStatus());
         addWarningTelemetry();
         telemetry.update();
     }
 
     @Override
     public final void end() {
-        // Lets the Field-Centric TeleOp keep "forward = away from the drivers". The turret
-        // handoff is the last aimed command, so TeleOp holds where AUTO was actually pointing.
-        AutoHandoff.record(follower.getPose(), alliance, turret.getCommandedPosition());
+        // Lets the Field-Centric TeleOp keep "forward = away from the drivers".
+        AutoHandoff.record(follower.getPose(), alliance);
         CommandScheduler.getInstance().cancelAll();
         stopAll();
     }
@@ -430,7 +422,7 @@ public abstract class BaseAuto extends CommandOpMode {
                 new WaitUntilCommand(shooter::canOpenGate),
                 new RunCommand(() -> {
                     if (shooter.canOpenGate()) {
-                        gate.openForFeed();
+                        gate.open();
                         intake.runIntakeForShooting();
                         shooter.runPreshooter();
                     } else {
@@ -447,6 +439,6 @@ public abstract class BaseAuto extends CommandOpMode {
                 gate.close();
                 shooter.stop();
             }
-        }.andThen(new CheckGateAfterShot(gate, intake, shooter));
+        };
     }
 }

@@ -8,7 +8,7 @@ import org.firstinspires.ftc.teamcode.subsystems.GamepadConfig;
 /**
  * Field-centric manual drive: with AUTO handoff, stick-forward moves away from the alliance's
  * drivers (+x RED, -x BLUE). Without handoff, heading zero is forward for either alliance.
- * Pose, B/X paths, AUTO handoff and the Y reset come from {@link PedroDriveTeleOp}.
+ * Pose, B/X paths and AUTO handoff come from {@link PedroDriveTeleOp}.
  */
 @TeleOp(name = "Field-Centric")
 public final class FieldCentricDrive extends PedroDriveTeleOp {

@@ -5,13 +5,11 @@ import com.bylazar.telemetry.PanelsTelemetry;
 import com.seattlesolvers.solverslib.command.CommandOpMode;
 import com.seattlesolvers.solverslib.command.CommandScheduler;
 
-import org.firstinspires.ftc.teamcode.commands.CheckGateAfterShot;
 import org.firstinspires.ftc.teamcode.subsystems.GamepadConfig;
 import org.firstinspires.ftc.teamcode.subsystems.Gate;
 import org.firstinspires.ftc.teamcode.subsystems.Intake;
 import org.firstinspires.ftc.teamcode.subsystems.Shooter;
 import org.firstinspires.ftc.teamcode.subsystems.Turret;
-import org.firstinspires.ftc.teamcode.utils.AutoHandoff;
 
 /** Shared hardware, controls, and lifecycle for drive TeleOps. */
 public abstract class BaseDriveTeleOp extends CommandOpMode {
@@ -19,12 +17,10 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
     private Shooter shooter;
     private Intake intake;
     private Gate gate;
-    private CheckGateAfterShot checkGate;
     private Turret turret;
     private GamepadConfig controls;
     private boolean splitterButtonWasHeld;
     private boolean splitterDeployed;
-    private AutoHandoff turretHandoff;
 
     @Override
     public final void initialize() {
@@ -35,9 +31,7 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
         shooter = new Shooter(hardwareMap);
         intake = new Intake(hardwareMap);
         gate = new Gate(hardwareMap);
-        checkGate = new CheckGateAfterShot(gate, intake, shooter);
         turret = new Turret(hardwareMap);
-        turretHandoff = AutoHandoff.latest();
         controls = new GamepadConfig(gamepad1);
         splitterDeployed = false;
         initializeDrive(controls);
@@ -48,11 +42,6 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
     @Override
     public final void initialize_loop() {
         updateDriveInitialization();
-        if (hasTurretHandoff()) {
-            telemetry.addData("Turret target from AUTO", turretHandoff.turretPosition);
-        } else {
-            turret.showPlacement(telemetry);
-        }
         telemetry.update();
         sleep(50);
     }
@@ -63,17 +52,7 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
 
     @Override
     public final void preRun() {
-        if (hasTurretHandoff()) {
-            turret.hold(turretHandoff.turretPosition);
-        } else {
-            turret.holdCurrentPosition();
-        }
         splitterButtonWasHeld = controls.isSplitterHeld();
-    }
-
-    /** AUTO left a usable turret position (it is NaN when AUTO never aimed the turret). */
-    private boolean hasTurretHandoff() {
-        return turretHandoff != null && Double.isFinite(turretHandoff.turretPosition);
     }
 
     @Override
@@ -98,27 +77,16 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
         } else {
             shooter.stopFlywheel();
         }
-        // Runs every loop: continuous coordinate auto-aim at the alliance CELL, no overrides.
-        aimTurret(turret);
+        updateTurret(turret);
 
-        // Feed only while shooting is requested and the flywheel is fast enough. Once the shot
-        // ends, the gate check owns the gate, intake and preshooter until it finishes.
-        boolean startCheck = !fireHeld && !checkGate.isScheduled() && gate.needsCloseCheck();
-        if (startCheck) {
-            schedule(checkGate);
-        }
-        boolean checkingGate = startCheck || checkGate.isScheduled();
-        boolean gateOpen = fireHeld && !checkingGate && shooter.canOpenGate();
+        // Feed only while shooting is requested and the flywheel is fast enough.
+        boolean gateOpen = fireHeld && shooter.canOpenGate();
 
         if (gateOpen) {
-            gate.openForFeed();
-
+            gate.open();
             intake.runIntakeForShooting();
             shooter.runPreshooter();
-        } else if (!checkingGate) {
-            if (controls.isSpinUpHeld() || fireHeld) {
-                shooter.stopPreshooter();
-            }
+        } else {
             gate.close();
             if (!fireHeld && controls.isIntakeHeld()) {
                 intake.runIntake();
@@ -140,32 +108,24 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
         telemetry.addData("Shooter Left Velocity Actual", shooter.getLeftVelocity());
         telemetry.addData("Shooter Right Velocity Actual", shooter.getRightVelocity());
         telemetry.addData("Shooter Encoder Mismatch", shooter.isEncoderMismatch());
-        telemetry.addData("Turret hold", turret.getHoldStatus());
         telemetry.addData("Turret angle command (deg)", turret.getCommandedAngleDegrees());
         telemetry.addData("Turret servo command", turret.getCommandedPosition());
-        telemetry.addData("Turret trim", turret.getTrimCorrection());
         telemetry.addData("Intake", intake.isAvailable() ? "ready" : "no hardware - intake disabled");
         telemetry.addData("Intake Power Command", intake.getCommandedPower());
         telemetry.addData("Intake Power Actual", intake.getPower());
         telemetry.addData("Splitter rotation command", splitterDeployed ? "deploy" : "retract / initially stopped");
         telemetry.addData("Splitter timer active", intake.isSplitterMoving());
-        telemetry.addData("Fire", checkingGate ? "checking gate after shot" : !fireHeld ? "-"
+        telemetry.addData("Fire", !fireHeld ? "-"
                 : !gateOpen ? "waiting for shooter speed" : "gate open, feeding");
         telemetry.addData("Gate Position Command", gate.getPosition());
-        telemetry.addData("Gate close check", gate.getCloseCheckStatus());
-        telemetry.addData("Gate clear attempt", checkGate.getStatus());
         telemetry.update();
     }
 
     protected void beforeDriveRun() {
     }
 
-    /**
-     * Runs every loop. Continuously auto-aims the turret at the alliance CELL from the
-     * current odometry coordinates. The only manual override is holding D-pad left, which
-     * locks the turret to the robot front (for when the odometry pose cannot be trusted).
-     */
-    protected abstract void aimTurret(Turret turret);
+    /** Updates the turret every TeleOp loop in the selected mode. */
+    protected abstract void updateTurret(Turret turret);
 
     protected abstract void stopDrive();
 

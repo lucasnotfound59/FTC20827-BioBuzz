@@ -6,7 +6,7 @@ Compiling proves the code builds. It does not prove deployment, sensor calibrati
 
 ## Source layout
 
-- `teleops/`: `BaseDriveTeleOp` holds the shared hardware, controls and lifecycle; `PedroDriveTeleOp` adds the shared Pedro follower, B/X paths, AUTO handoff and odometry reset; `RobotCentricDrive` and `FieldCentricDrive` are the Driver Station entries.
+- `teleops/`: `BaseDriveTeleOp` holds the shared hardware, controls and lifecycle; `PedroDriveTeleOp` adds the shared Pedro follower, B/X paths and AUTO handoff; `RobotCentricDrive` and `FieldCentricDrive` are the Driver Station entries.
 - `autos/`: `BaseAuto`, shared `Points`, and the Red/Blue Full, Least, Cooperation and Leave routines, plus Blue Shoot 1, Delayed Leave and Cooperation Down Park variants.
 - `subsystems/`: hardware ownership. `Drive` (four drive motors), `Shooter`, `Intake`, `Gate`, `Localizer` (OctoQuad heading), `PathFollower` (Pedro follower), plus `GamepadConfig` for the control mapping.
 - `commands/`: `DriveCommand`, a plain drivetrain default command (no TeleOp uses it now; both drive through Pedro).
@@ -16,7 +16,9 @@ Compiling proves the code builds. It does not prove deployment, sensor calibrati
 
 ## Hardware names
 
-Motors `frontLeft`, `frontRight`, `backLeft`, `backRight`, `shooterLeft`, `shooterRight`, `intake`; positional servo `gate`; continuous-rotation servo `splitter`; OctoQuad MK2 `octoquad` (type OctoQuadFTC). The gate servo's feedback wire may be on an analog input `gateFeedback`; it is optional.
+Motors `frontLeft`, `frontRight`, `backLeft`, `backRight`, `shooterLeft`, `shooterRight`, `intake`; positional servo `gate`; continuous-rotation servo `splitter`; OctoQuad MK2 `octoquad` (type OctoQuadFTC).
+
+The gate servo is an Axon MINI MK2. `Gate` sets its PWM range to 500–2500 µs.
 
 Configure `splitter` as a Servo in Robot Configuration, with the physical servo in continuous-rotation mode. `Servo.setPosition()` supplies rotation commands, not angles: deploy defaults to 1.0, retract to 0.0, and neutral to 0.5 (direction is FORWARD). Calibrate `Intake.SPLITTER_DEPLOY_POSITION`, `SPLITTER_RETRACT_POSITION`, `SPLITTER_STOP_POSITION`, and the separate `SPLITTER_DEPLOY_SECONDS` / `SPLITTER_RETRACT_SECONDS` travel times in Panels. Deploy/retract times currently default to 0.75/0.76 seconds; measure them for the mechanism. A nonpositive or nonfinite duration disables that movement. Initialization sends neutral. Each accepted A press switches deploy/retract direction and starts its timer; expiry sends neutral without blocking driving. Presses during movement are discarded, requiring a release and a fresh press afterward. Invalid or disabled movements do not toggle the target. OpMode STOP also sends neutral. FLOWER collection uses the deploy timer and sends neutral when finished or interrupted.
 
@@ -51,8 +53,7 @@ All TeleOp controls use gamepad 1.
 | A (press) | Lower or raise Flower (splitter) |
 | B (press) | Pedro drives to shoot1 |
 | X (press) | Pedro drives to shoot2 |
-| Y (press) | Reset odometry to the alliance's reset pose |
-| D-pad left (hold) | Manual turret override: lock the turret to the robot front instead of auto-aiming (use it when the odometry pose is wrong) |
+| D-pad left (press) | Toggle between turret auto-aim and rear lock |
 | D-pad right (press) | Switch between field-centric and robot-centric driving in the Field-Centric OpMode and cancel the current path |
 
 Holding RT takes priority over intake and outtake. Once the flywheel reaches the gate-opening speed, the gate opens and the intake feeds balls. If the speed drops below the threshold, the gate closes and feeding pauses until the flywheel recovers. Releasing RT closes the gate, stops the preshooter, and returns intake control to LB and LT. Keep holding RB to keep the flywheel spinning. If LB and LT are both held, LB takes priority.
@@ -63,29 +64,17 @@ The shooter is optional hardware: with `shooter` / `shooterRight` / `preShooter`
 
 ## Field-Centric and Robot-Centric TeleOps
 
-During AUTO INIT, place the released turret by hand. AUTO START samples the Axon Mini MK2 feedback wire and holds that position until the first aim command. From then on, in both AUTO and TeleOp, the turret continuously auto-aims at the alliance CELL on the robot's half of the field (front-centred, -90 to +90 degrees; servo 0.5 = robot front) from the live odometry coordinates; while the pose is invalid it keeps its last command. In TeleOp, holding D-pad left overrides the aim and locks the turret to the robot front. Auto-aim is only as good as the odometry: a standalone TeleOp starts from the configured `START_*` pose, and while the `RESET_*` poses are still placeholders the Y reset is disabled, so INIT shows a warning and the drivers should use the D-pad-left lock. The AUTO end guard and STOP release the servo. Initialize either drive TeleOp within the 30-second handoff window to hold the turret where AUTO last aimed it; a standalone TeleOp, or one after an AUTO that never aimed, captures its own placement at START.
+The turret servo stays released during INIT. From START, AUTO and TeleOp continuously track the alliance CELL using the live odometry pose. In TeleOp, each D-pad left press toggles between tracking and holding the turret at the robot rear. RB and RT control shooting independently of turret mode. Servo position 0.5 is the default rear center, and the turret can aim 90 degrees to either side of it. AUTO releases the turret when its end guard trips, and both OpModes release it at STOP.
 
-Configure the Axon feedback wire as an Analog Input named `turretFeedback` (or set `Turret.FEEDBACK_NAME` before INIT). With the installed direction and PWM range, enter the measured voltages at servo commands 0.05 and 0.95 in `VOLTS_AT_POSITION_005` and `VOLTS_AT_POSITION_095`. Feedback must vary linearly without wrapping across this travel. During INIT the Driver Station shows the voltage and whether the turret can lock. Missing calibration, a missing input, or a reading outside the calibrated range leaves the turret released.
+Use `Aim bearing (deg)` and `Turret angle command (deg)` to compare the target and commanded angles. Both use the robot front as zero, so 180° and -180° both mean straight back. If the turret turns the wrong way, flip `Turret.REVERSED` and re-INIT. To adjust `Turret.DEGREES_PER_SERVO_RANGE` in Panels, multiply the current value by the commanded deflection from the rear divided by the measured deflection from the rear. If the aim is off by a roughly constant angle, align the gears with the robot rear at servo position 0.5 or adjust `Turret.CENTER_POSITION` (0.45–0.55). If the bearing itself looks wrong, check the `Aim target (in)` CELL coordinates in `Points` against the real field.
 
-Aiming calibration: the telemetry lines `Aim bearing (deg)` (where the code wants the turret, robot-relative) and `Turret angle command (deg)` / `Turret servo command` (what it commanded) make the mapping observable. If the turret turns the wrong way, flip `Turret.REVERSED` and re-INIT. If it turns the right way but overshoots/undershoots proportionally, tune `Turret.DEGREES_PER_SERVO_RANGE` in Panels: new value = current value × commanded angle ÷ actual angle. If the aim is off by a roughly constant angle, re-centre the gears at servo 0.5 or trim `Turret.CENTER_POSITION` (0.45-0.55). If the bearing itself looks wrong, check the `Aim target (in)` CELL coordinates in `Points` against the real field.
+`MIN_POSITION_STEP` is the servo command deadband (0.002 by default, about 0.4° of turret rotation). Changes smaller than this threshold are skipped to limit motion from odometry noise.
 
-The mapping is symmetric: a left (positive) target always rotates the turret counterclockwise and a right target clockwise, taking the direct path. Two mechanisms keep it steady and precise once the chassis stops. `MIN_POSITION_STEP` is a command deadband: while the target servo position changes by less than this (0.002 ≈ 0.4° of turret) the previous command is kept, so odometry noise no longer makes the servo hunt after the drivetrain stops; raise it if the turret still buzzes, lower it if slow tracking lags. With the feedback wire calibrated, `FEEDBACK_TRIM_ENABLED` (default on) closes the loop once the target settles: after the target has been still for `TRIM_SETTLE_MS`, it measures the turret with the feedback wire and adds `TRIM_KP` times the error between the open-loop target (not the trimmed command) and the measured servo position to a small correction (`Turret trim` telemetry, limited by `TRIM_MAX`). It then waits `TRIM_SETTLE_MS` again before the next measurement, so it never learns from a servo that is still moving. This lands the turret on the target in both directions, absorbing gear backlash and servo deadband. The trim is cleared when the target moves more than `TRIM_RESET_STEP` from where it was learned. If the trim still overshoots, raise `TRIM_SETTLE_MS`. Changing `Turret.REVERSED` mirrors the feedback calibration: re-measure `VOLTS_AT_POSITION_005/095` after flipping it. Set `FEEDBACK_TRIM_ENABLED` to false to return to pure open-loop aiming.
-
-## Gate close check
-
-The gate servo is an Axon MINI MK2, so `Gate` sets the documented 500 us to 2500 us PWM range. After a shot, `CheckGateAfterShot` closes the gate, waits `GATE_TRAVEL_MS`, and judges the closed stop. If the gate did not close, it opens the gate, reverses the intake and preshooter for `CLEAR_REVERSE_MS`, closes the gate again and judges once more; every exit stops the intake and preshooter and commands the gate closed. The check runs at the end of `shoot(feedSeconds)` in AUTO and when RT is released in TeleOp.
-
-`Servo.getPosition()` returns the position the servo was last commanded to, not a measurement, so without the feedback wire the verdict only confirms that closing was commanded; a gate stalled on pollen still reads as closed. Set `CheckGateAfterShot.CLEAR_WITHOUT_FEEDBACK` to clear after every shot in that case, accepting that a clean shot also expels a ball.
-
-The fourth Axon wire is an analog output, so it must be configured as an Analog Input (not a digital device) named `gateFeedback` (or set `Gate.FEEDBACK_NAME`), and `CLOSED_FEEDBACK_VOLTS` must hold the voltage measured with the gate at the closed stop; `CLOSED_TOLERANCE_VOLTS` is the allowed band. Only this measured voltage can detect a gate that did not physically return.
-
-Both run on `PedroDriveTeleOp`: one Pedro follower for manual drive, the B/X paths and the OctoQuad odometry, so the pose, the B/X shooting points, the AUTO handoff and the reset work the same in both, and their settings live in Panels under `PedroDriveTeleOp`. Field-Centric drives relative to the field (below); Robot-Centric drives relative to the robot's facing.
+Both run on `PedroDriveTeleOp`: one Pedro follower for manual drive, the B/X paths and the OctoQuad odometry, so the pose, the B/X shooting points, and the AUTO handoff work the same in both, and their settings live in Panels under `PedroDriveTeleOp`. Field-Centric drives relative to the field (below); Robot-Centric drives relative to the robot's facing.
 
 Manual driving and paths use the same field pose as AUTO: inches, with heading in radians and counterclockwise-positive. In Field-Centric with AUTO handoff, stick-forward moves away from the alliance drivers (+x RED, -x BLUE). Without handoff, heading zero (+x) is forward for either alliance. The Field-Centric OpMode starts in field-centric mode. D-pad right switches between the two modes; Robot-Centric always follows the robot's facing. Pedro manual inputs are forward-positive, left-positive and CCW-positive; the gamepad adapter converts strafe and turn signs explicitly.
 
 Handoff: when an AUTO ended less than 30 s ago, INIT starts from the odometry pose where that AUTO ended, with its alliance (`USE_AUTO_HANDOFF`). The Driver Station shows that pose during INIT. Re-INITing the TeleOp picks it up again. Otherwise, set `START_X_IN`, `START_Y_IN`, `START_HEADING_DEG`, and `START_ON_BLUE` before INIT. During standalone INIT, X selects BLUE and B selects RED; these presses do not launch paths. Keep the robot still during INIT while Pedro initializes the OctoQuad.
-
-Reset: gamepad 1 Y overwrites the odometry pose with `RED_RESET_X_IN` / `RED_RESET_Y_IN` / `RED_RESET_HEADING_DEG` or the `BLUE_RESET_*` values, by the current alliance, cancels a running B/X path, and rumbles gamepad 1. The reset values are placeholders (0) until measured.
 
 Press B for shoot1 or X for shoot2. Moving a drive stick cancels the path. One Pedro follower handles manual drive, path following, and localization; the standalone `Localizer` subsystem is not constructed in this TeleOp.
 
@@ -101,7 +90,7 @@ What the base does for the rules:
 - G402: a pose within `OWN_SIDE_MARGIN_IN` of the centre line shows a warning on the Driver Station.
 - G403: everything stops `END_GUARD_SECONDS` before the 30 s mark and again when the OpMode ends.
 - LEAVE 3, PARK 5, HIVE TIP 20: `untilSecondsLeft(command, seconds)` interrupts scoring so the final LEAVE / PARK move always gets its time.
-- `shoot(feedSeconds)` uses the TeleOp gate/intake condition: it spins up with the gate closed and intake stopped, waits for `canOpenGate()`, then starts a `feedSeconds` shooting window. During that window, readiness is checked every loop; a speed drop closes the gate and stops feeding without extending the window. There is no forced-feed timeout. The parking reserve/end guard can interrupt waiting or feeding, and interruption closes the gate and stops intake and shooter. The sequence ends with the `CheckGateAfterShot` check described above.
+- `shoot(feedSeconds)` uses the TeleOp gate/intake condition: it spins up with the gate closed and intake stopped, waits for `canOpenGate()`, then starts a `feedSeconds` shooting window. During that window, readiness is checked every loop; a speed drop closes the gate and stops feeding without extending the window. There is no forced-feed timeout. The parking reserve/end guard can interrupt waiting or feeding, and interruption closes the gate and stops intake and shooter.
 
 The current `pedro/Constants` contains populated localizer and Foresight configuration blocks. Treat the source as the current configuration, and verify it against this robot and the tuning procedure below; the presence of numbers does not establish their calibration or validation status.
 

@@ -55,7 +55,7 @@ public final class Shooter extends SubsystemBase {
 
     public Shooter(@NotNull final HardwareMap hMap) {
         // tryGet returns null for a disconnected device so the OpMode still runs without it.
-        shooterLeft = hMap.tryGet(DcMotorEx.class, "shooter");
+        shooterLeft = hMap.tryGet(DcMotorEx.class, "shooterLeft");
         shooterRight = hMap.tryGet(DcMotorEx.class, "shooterRight");
         preShooter = hMap.tryGet(DcMotor.class, "preShooter");
 

@@ -53,7 +53,6 @@ public final class BlueLeastAuto extends BaseAuto {
         Pose shoot2 = bluePose(Blue.SHOOT_2);
         Pose park = bluePose(Blue.STOP_2);
 
-        // START_2 defaults to -90 and SHOOT_2 to 270: the same physical orientation.
         Path startToShoot2 = line(start, shoot2);
         // Turns from the shooting heading to STOP_2's heading on the way in.
         Path shoot2ToPark = line(shoot2, park);

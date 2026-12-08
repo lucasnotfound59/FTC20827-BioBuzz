@@ -19,8 +19,7 @@ import java.util.Locale;
 /**
  * Shared Pedro driving for both TeleOps: one Pedro follower does manual drive, the B/X
  * shooting-position paths and the OctoQuad odometry. Starts from the pose where AUTO ended
- * (AutoHandoff) when there is one; gamepad 1 Y resets the odometry to the alliance's
- * reset pose. Subclasses only decide how stick input becomes drive power.
+ * (AutoHandoff) when there is one. Subclasses only decide how stick input becomes drive power.
  */
 @Configurable
 public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
@@ -31,16 +30,6 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
     public static double START_Y_IN = 70.75;
     public static double START_HEADING_DEG = 0.0;
 
-    // Gamepad 1 Y resets the odometry to this pose for the current alliance, e.g. with the
-    // robot pushed against a known spot. Field frame, inches and degrees.
-    // TODO: placeholders, fill in the measured reset poses. Y is ignored until then.
-    public static double RED_RESET_X_IN = 0.0;
-    public static double RED_RESET_Y_IN = 0.0;
-    public static double RED_RESET_HEADING_DEG = 0.0;
-    public static double BLUE_RESET_X_IN = 0.0;
-    public static double BLUE_RESET_Y_IN = 0.0;
-    public static double BLUE_RESET_HEADING_DEG = 0.0;
-
     // Turn on in Panels to show the raw gamepad stick axes (controller axis debugging only).
     public static boolean SHOW_RAW_STICKS = false;
 
@@ -50,7 +39,8 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
     private boolean usingHandoff;
     private boolean shoot1WasHeld;
     private boolean shoot2WasHeld;
-    private boolean resetWasHeld;
+    private boolean turretModeButtonWasHeld;
+    private boolean turretRearLocked;
     private AutoHandoff handoff;
     // Picks the alliance CELL to aim at, keeping it across the midline (see Points.CellSelector).
     private final Points.CellSelector aimSelector = new Points.CellSelector();
@@ -95,6 +85,7 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
         // instead of freezing mid-turn (path completion is position-based, the heading may
         // still be converging). Stick input still takes over immediately via driverMoving.
         follower.holdEnd.set(true);
+        turretRearLocked = false;
     }
 
     @Override
@@ -111,6 +102,7 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
         // Selecting an alliance during INIT must not launch a shooting path at START.
         shoot1WasHeld = controls.isDriveToShoot1Held();
         shoot2WasHeld = controls.isDriveToShoot2Held();
+        turretModeButtonWasHeld = controls.isTurretModeToggleHeld();
         follower.localizer.update();
         telemetry.addData("Start pose source", usingHandoff ? "AUTO handoff" : "configured");
         telemetry.addData("Alliance", alliance);
@@ -119,14 +111,10 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
                     handoff.pose.x(), handoff.pose.y(), Math.toDegrees(handoff.pose.heading()),
                     AutoHandoff.secondsSinceRecorded()));
         }
-        telemetry.addLine(isResetPoseConfigured()
-                ? "Y: reset odometry to the " + alliance + " reset pose."
-                : "Y reset disabled: fill in the " + alliance + " RESET_* poses (still 0,0,0 placeholders).");
-        if (isPoseUnreferenced()) {
-            telemetry.addLine("WARNING: no AUTO handoff and no Y reset pose - turret auto-aim uses the "
-                    + "START_* guess. Hold D-pad left to lock the turret to the front.");
+        if (!usingHandoff) {
+            telemetry.addLine("Turret auto-aim starts from the configured START_* pose.");
         }
-        telemetry.addLine("D-pad left (hold): lock turret to the robot front instead of auto-aim.");
+        telemetry.addLine("D-pad left: toggle turret auto-aim / rear lock.");
         telemetry.addLine("B: shoot1. X: shoot2. Move a drive stick to cancel.");
         telemetry.addData("B shooting target", shootingTarget(true));
         telemetry.addData("X shooting target", shootingTarget(false));
@@ -141,11 +129,6 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
         double lateral = -applyDeadband(controls.getStrafe()) * GamepadConfig.DRIVE_LIMIT;
         double turn = -applyDeadband(controls.getTurn()) * GamepadConfig.TURN_LIMIT;
         boolean driverMoving = forward != 0 || lateral != 0 || turn != 0;
-        boolean resetHeld = controls.isResetPoseHeld();
-        if (resetHeld && !resetWasHeld && isResetPoseConfigured()) {
-            resetPose();
-        }
-        resetWasHeld = resetHeld;
 
         boolean shoot1Held = controls.isDriveToShoot1Held();
         boolean shoot2Held = controls.isDriveToShoot2Held();
@@ -171,11 +154,15 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
     }
 
     @Override
-    protected final void aimTurret(Turret turret) {
-        // Manual override first: auto-aim is only as good as the odometry pose, and a standalone
-        // TeleOp starts from the configured START_* pose wherever the robot really is. While
-        // D-pad left is held the turret ignores the pose and points at the robot front.
-        if (controls.isTurretLockHeld()) {
+    protected final void updateTurret(Turret turret) {
+        boolean modeButtonHeld = controls.isTurretModeToggleHeld();
+        if (modeButtonHeld && !turretModeButtonWasHeld) {
+            turretRearLocked = !turretRearLocked;
+        }
+        turretModeButtonWasHeld = modeButtonHeld;
+
+        if (turretRearLocked) {
+            aimTarget = null;
             turret.lockTurret();
             return;
         }
@@ -185,15 +172,6 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
             turret.aimAt(robotPose, aimTarget);
         }
         // No pose yet: keep the last command.
-    }
-
-    /**
-     * True when the odometry has no trustworthy reference: no AUTO handoff and no measured Y
-     * reset pose, so the pose (and therefore the turret aim) is just the configured START_*
-     * guess. Shown on the Driver Station so the drivers know to use the D-pad-left lock.
-     */
-    private boolean isPoseUnreferenced() {
-        return !usingHandoff && !isResetPoseConfigured();
     }
 
     private Pose shootingTarget(boolean first) {
@@ -207,30 +185,6 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
         Pose start = follower.pose();
         follower.follow(Paths.line(start, target)
                 .heading(Interpolator.linear(start.heading(), target.heading())));
-    }
-
-    /** The configured reset pose for the current alliance. */
-    private Pose allianceResetPose() {
-        return alliance == Alliance.BLUE
-                ? new Pose(BLUE_RESET_X_IN, BLUE_RESET_Y_IN, Math.toRadians(BLUE_RESET_HEADING_DEG))
-                : new Pose(RED_RESET_X_IN, RED_RESET_Y_IN, Math.toRadians(RED_RESET_HEADING_DEG));
-    }
-
-    /** True once the alliance's reset pose is measured; the all-zero TODO placeholder is not a usable pose. */
-    private boolean isResetPoseConfigured() {
-        Pose reset = allianceResetPose();
-        return reset.x() != 0.0 || reset.y() != 0.0 || reset.heading() != 0.0;
-    }
-
-    /**
-     * Overwrites the odometry (OctoQuad) pose with the alliance's reset pose, drops any B/X path
-     * or end-of-path hold that was running (it was planned from the old pose) and rumbles
-     * gamepad 1 to confirm.
-     */
-    private void resetPose() {
-        follower.setPose(allianceResetPose());
-        follower.manual(0, 0, 0);
-        controls.rumble(200);
     }
 
     private double applyDeadband(double input) {
@@ -261,11 +215,7 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
             telemetry.addData("Raw right stick x (left=-1)", gamepad1.right_stick_x);
         }
         telemetry.addData("Alliance", alliance);
-        telemetry.addData("Turret", controls.isTurretLockHeld() ? "locked to front (D-pad left)"
-                : isPoseUnreferenced() ? "auto-aim from START_* guess - check it" : "auto-aim");
-        Pose reset = allianceResetPose();
-        telemetry.addData("Y reset pose", String.format(Locale.US, "(%.1f, %.1f, %.0f deg)",
-                reset.x(), reset.y(), Math.toDegrees(reset.heading())));
+        telemetry.addData("Turret mode", turretRearLocked ? "Rear lock" : "Auto-aim");
         telemetry.addData("Field x (in)", pose.x());
         telemetry.addData("Field y (in)", pose.y());
         telemetry.addData("Field heading (deg)", Math.toDegrees(pose.heading()));
