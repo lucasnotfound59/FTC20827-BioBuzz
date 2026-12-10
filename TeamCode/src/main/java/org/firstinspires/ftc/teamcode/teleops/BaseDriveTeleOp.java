@@ -9,8 +9,10 @@ import org.firstinspires.ftc.teamcode.commands.CheckGateAfterShot;
 import org.firstinspires.ftc.teamcode.subsystems.GamepadConfig;
 import org.firstinspires.ftc.teamcode.subsystems.Gate;
 import org.firstinspires.ftc.teamcode.subsystems.Intake;
+import org.firstinspires.ftc.teamcode.subsystems.LimelightAprilTags;
 import org.firstinspires.ftc.teamcode.subsystems.Shooter;
 import org.firstinspires.ftc.teamcode.subsystems.Turret;
+import org.firstinspires.ftc.teamcode.subsystems.TurretAim;
 import org.firstinspires.ftc.teamcode.utils.AutoHandoff;
 
 /** Shared hardware, controls, and lifecycle for drive TeleOps. */
@@ -21,6 +23,9 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
     private Gate gate;
     private CheckGateAfterShot checkGate;
     private Turret turret;
+    // Shared with the drive TeleOp: it aims the turret and feeds the camera its geometry.
+    protected TurretAim turretAim;
+    protected LimelightAprilTags limelight;
     private GamepadConfig controls;
     private boolean splitterButtonWasHeld;
     private boolean splitterDeployed;
@@ -37,6 +42,9 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
         gate = new Gate(hardwareMap);
         checkGate = new CheckGateAfterShot(gate, intake, shooter);
         turret = new Turret(hardwareMap);
+        // The camera is bolted to the turret: it is the turret aim assist's second opinion.
+        limelight = new LimelightAprilTags(hardwareMap);
+        turretAim = new TurretAim(turret, limelight);
         turretHandoff = AutoHandoff.latest();
         controls = new GamepadConfig(gamepad1);
         splitterDeployed = false;
@@ -95,11 +103,11 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
         boolean fireHeld = controls.isFireHeld();
         if (controls.isSpinUpHeld() || fireHeld) {
             shooter.shoot();
-            aimTurret(turret);
+            aimTurret();
         } else {
             shooter.stopFlywheel();
             // Back to the position held at START (hand placement or AUTO handoff), or the front.
-            turret.returnHome();
+            turretAim.returnHome();
         }
 
         // Feed only while shooting is requested and the flywheel is fast enough. Once the shot
@@ -142,6 +150,9 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
         telemetry.addData("Shooter Encoder Mismatch", shooter.isEncoderMismatch());
         telemetry.addData("Turret hold", turret.getHoldStatus());
         telemetry.addData("Turret angle command (deg)", turret.getCommandedAngleDegrees());
+        telemetry.addData("Turret aim source", turretAim.getSource());
+        telemetry.addData("Turret aim disagreement (deg)", turretAim.getDisagreementDeg());
+        telemetry.addData("Turret aim vision reliable", turretAim.isVisionReliable());
         telemetry.addData("Intake Power Command", intake.getCommandedPower());
         telemetry.addData("Intake Power Actual", intake.getPower());
         telemetry.addData("Splitter rotation command", splitterDeployed ? "deploy" : "retract / initially stopped");
@@ -158,7 +169,7 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
     }
 
     /** Points the turret while RB/RT is held (auto-aim, or the D-pad-left front lock). */
-    protected abstract void aimTurret(Turret turret);
+    protected abstract void aimTurret();
 
     protected abstract void stopDrive();
 

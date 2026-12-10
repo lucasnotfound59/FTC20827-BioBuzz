@@ -525,6 +525,27 @@ public final class LimelightAprilTags extends SubsystemBase {
                 + position.z * position.z);
     }
 
+    /**
+     * Robot pose in field space from the latest usable result, or null without one. The Limelight
+     * computes it from its own field map, so it needs that map configured and the tags in it.
+     *
+     * <p>Only the yaw of this pose is ever usable on this robot: the BIOBUZZ HIVE tags move when
+     * the HIVE tips, so a tag-derived field position is not a valid localization source, and the
+     * camera rides the turret, so the pose is only the robot's at the turret angle the camera mount
+     * was calibrated for. {@link TurretAim#getVisionHeadingDeg} enforces both conditions before it
+     * reports a heading.
+     */
+    public Pose3D getRobotPoseFieldSpace() {
+        final LLResult live = freshResult();
+        return live == null ? null : live.getBotpose();
+    }
+
+    /** Tags the Limelight used for the field-space pose; 0 when there is no usable pose. */
+    public int getFieldPoseTagCount() {
+        final LLResult live = freshResult();
+        return live == null ? 0 : live.getBotposeTagCount();
+    }
+
     // ---------- Diagnostics ----------
 
     public TiltPrediction getTiltPrediction() {

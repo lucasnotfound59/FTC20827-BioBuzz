@@ -62,6 +62,14 @@ public final class GamepadConfig {
         return gamepad1.dpad_right;
     }
 
+    /**
+     * D-pad up (hold): demonstration only. Reseeds the odometry heading from the Limelight field
+     * pose while {@link TurretAim#DEMO_LOCALIZER_REORIENT} is on; does nothing otherwise.
+     */
+    public boolean isReorientHeld() {
+        return gamepad1.dpad_up;
+    }
+
     /** A (press): lowers or raises the Flower splitter. */
     public boolean isSplitterHeld() {
         return gamepad1.a;

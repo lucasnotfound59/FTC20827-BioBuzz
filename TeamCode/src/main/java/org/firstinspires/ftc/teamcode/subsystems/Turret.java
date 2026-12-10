@@ -198,18 +198,31 @@ public final class Turret extends SubsystemBase {
      * @param target    目标点（例如 HIVE 上的 cell），只用它的 x、y
      */
     public void aimAt(Pose robotPose, Pose target) {
+        // 位姿无效，或者机器人正好在目标点上（方向无定义）：{@link #setAngleDegrees} 会忽略 NaN，
+        // 也就是保持上一次的指令不动。
+        setAngleDegrees(angleTo(robotPose, target));
+    }
+
+    /**
+     * 自瞄角度：从 {@code robotPose} 看向 {@code target} 时云台应有的角度，约定与
+     * {@link #setAngleDegrees} 相同（0° = 车头，逆时针为正，-180°~180°）。只做计算、不下发指令；
+     * 位姿或方向无效时返回 NaN。
+     *
+     * <p>{@link #aimAt} 和 Limelight 备用自瞄（{@link TurretAim}）都读这一个换算，所以两种对准
+     * 方式比较的是同一个角度，不会因为各写一套公式而出现固定偏差。
+     */
+    public double angleTo(Pose robotPose, Pose target) {
         if (robotPose == null || target == null) {
-            return;
+            return Double.NaN;
         }
         double dx = target.x() - robotPose.x();
         double dy = target.y() - robotPose.y();
-        // 位姿无效，或者机器人正好在目标点上（方向无定义）：保持上一次的指令不动。
         if (!Double.isFinite(dx) || !Double.isFinite(dy) || (dx == 0.0 && dy == 0.0)) {
-            return;
+            return Double.NaN;
         }
         // 目标在场地上的方向 - 车头在场地上的方向 = 目标相对车头的角度，也就是“云台角度”。
         double robotRelativeBearing = Math.atan2(dy, dx) - robotPose.heading();
-        setAngleDegrees(Math.toDegrees(robotRelativeBearing));
+        return AngleUnit.normalizeDegrees(Math.toDegrees(robotRelativeBearing));
     }
 
     /**
@@ -251,6 +264,19 @@ public final class Turret extends SubsystemBase {
      */
     public double getCommandedAngleDegrees() {
         return commandedAngleDegrees;
+    }
+
+    /**
+     * 反馈线测到的云台角度（约定同 {@link #setAngleDegrees}）。反馈线没接、没标定，或者读数超出
+     * 标定区间时返回 NaN。这是测量值，比命令值更适合和相机看到的偏差做比较（舵机跟在指令后面，
+     * 命令值会超前于真实角度）。
+     */
+    public double getMeasuredAngleDegrees() {
+        double position = positionFromVolts(feedbackVolts());
+        if (!Double.isFinite(position)) {
+            return Double.NaN;
+        }
+        return CENTER_ANGLE_DEGREES + (position - CENTER_POSITION) * TURRET_DEGREES_PER_SERVO_RANGE;
     }
 
     // ==================== 内部 ====================

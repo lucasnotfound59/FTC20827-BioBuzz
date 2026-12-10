@@ -6,10 +6,12 @@ import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.interpolator.Interpolator;
 
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.teamcode.autos.Points;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import org.firstinspires.ftc.teamcode.subsystems.GamepadConfig;
-import org.firstinspires.ftc.teamcode.subsystems.Turret;
+import org.firstinspires.ftc.teamcode.subsystems.LimelightAprilTags;
+import org.firstinspires.ftc.teamcode.subsystems.TurretAim;
 import org.firstinspires.ftc.teamcode.utils.Alliance;
 import org.firstinspires.ftc.teamcode.utils.AutoHandoff;
 
@@ -153,17 +155,65 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
         if (driveModeChanged || driverMoving || follower.mode() != Follower.Mode.FOLLOW) {
             driveManually(forward, lateral, turn);
         }
+        demoReorientLocalizer();
         follower.update();
+
+        // Keep the camera's field geometry current. The turret angle turns the camera away from
+        // the robot front, which is what names a tip's direction; the aim assist needs neither.
+        Pose pose = follower.pose();
+        if (pose != null) {
+            limelight.setRobotHeadingDeg(Math.toDegrees(pose.heading()));
+            limelight.setCameraYawFieldDeg(Math.toDegrees(pose.heading())
+                    + turretAim.getActualAngleDegrees());
+        }
     }
 
     @Override
-    protected final void aimTurret(Turret turret) {
-        Pose robotPose = follower.pose();
+    protected final void aimTurret() {
         if (controls.isTurretLock()) {
-            turret.lockTurret();
-        } else if (robotPose != null) {
-            turret.aimAt(robotPose, Points.cellTarget(alliance, chooseAudienceCell(robotPose.y())));
+            turretAim.lockFront();
+            return;
         }
+        Pose robotPose = follower.pose();
+        if (robotPose == null) {
+            return;
+        }
+        boolean audienceHalf = chooseAudienceCell(robotPose.y());
+        LimelightAprilTags.Cell cell = audienceHalf
+                ? LimelightAprilTags.Cell.AUDIENCE_SIDE
+                : LimelightAprilTags.Cell.JUDGE_SIDE;
+        turretAim.aimAt(alliance, robotPose, Points.cellTarget(alliance, audienceHalf), cell);
+    }
+
+    /**
+     * DEMONSTRATION: reseeds the odometry heading from the Limelight field pose while D-pad up is
+     * held and {@link TurretAim#DEMO_LOCALIZER_REORIENT} is on.
+     *
+     * <p>Only the heading is written; x/y stay from the odometry. The BIOBUZZ HIVE tags move, so a
+     * tag-derived position cannot seed a pose, while the yaw does not depend on where the tags sit.
+     * {@code TurretAim.getVisionHeadingDeg} supplies the guards (fresh field pose, turret at its
+     * calibration angle, no tip in progress, one of our tags visible, and a drift-sized residual);
+     * this method adds the stability requirement, so one noisy frame cannot move the pose.
+     *
+     * <p>Why it stays off by default: if the Limelight field map is wrong or the camera mount has
+     * moved, the "correction" bakes a new, larger error into every pose that follows, and nothing
+     * in the match can recover from that.
+     */
+    private void demoReorientLocalizer() {
+        // Never reseed while a path is following: the path was planned from the old pose and
+        // would be re-based underneath the controller.
+        if (!TurretAim.DEMO_LOCALIZER_REORIENT
+                || follower.mode() == Follower.Mode.FOLLOW
+                || !controls.isReorientHeld()) {
+            turretAim.resetReorientSamples();
+            return;
+        }
+        Pose correctedPose = turretAim.reorientedPose(alliance, follower.pose());
+        if (correctedPose == null) {
+            return;
+        }
+        follower.setPose(correctedPose);
+        controls.rumble(120);
     }
 
     /** Field half whose CELL to aim at, switching only once clearly past the midline. */
@@ -239,5 +289,14 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
         telemetry.addData("Field x (in)", pose.x());
         telemetry.addData("Field y (in)", pose.y());
         telemetry.addData("Field heading (deg)", Math.toDegrees(pose.heading()));
+        if (TurretAim.DEMO_LOCALIZER_REORIENT) {
+            double visionHeadingDeg = turretAim.getVisionHeadingDeg(alliance);
+            double residualDeg = Double.isFinite(visionHeadingDeg)
+                    ? AngleUnit.normalizeDegrees(visionHeadingDeg - Math.toDegrees(pose.heading()))
+                    : Double.NaN;
+            telemetry.addData("Reorient demo", Double.isFinite(residualDeg)
+                    ? String.format(Locale.US, "camera heading is %.1f deg off", residualDeg)
+                    : "camera heading unavailable (hold D-pad up)");
+        }
     }
 }
