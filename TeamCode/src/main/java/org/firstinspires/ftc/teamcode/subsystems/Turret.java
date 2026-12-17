@@ -24,9 +24,8 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
  * </ul>
  *
  * <h3>自瞄的对应关系</h3>
- * 舵机位置 0.5 对应正车头。1:1 齿轮比下，默认 360° 舵机行程对应云台 -180° 到 +180°。
- * 舵机指令 0.0、0.5、1.0 分别对应 -180°、0°、+180°。两端都指向车尾，
- * 连续跟踪跨过正车尾时，舵机指令会从行程的一端切换到另一端。
+ * 舵机位置 0.5 对应正车头。云台指令限制在相对车头的 -90° 到 +90°。
+ * 按默认 360° 量程换算，舵机位置 0.25、0.5、0.75 分别对应右侧、车头、左侧。
  *
  * <h3>换算公式</h3>
  * 舵机位置 = CENTER_POSITION + 云台偏移角 / DEGREES_PER_SERVO_RANGE。
@@ -49,6 +48,7 @@ public final class Turret extends SubsystemBase {
 
     // 舵机在 CENTER_POSITION 时，云台相对车头朝向 0°（正车头）。
     private static final double CENTER_ANGLE_DEGREES = 0.0;
+    private static final double ANGLE_LIMIT_DEGREES = 90.0;
     // 直连齿轮比 1:1。
     private static final double SERVO_TO_TURRET_RATIO = 1.0;
     // 舵机在 PWM 500~2500 µs 之间转过的角度（Servo 模式，配合 Axon 编程器的设置）。
@@ -122,7 +122,7 @@ public final class Turret extends SubsystemBase {
 
     /**
      * 让云台转到指定的“云台角度”（相对机器人，0° = 车头，逆时针为正）。
-     * 舵机行程覆盖 -180° 到 +180°，两端都指向车尾。
+     * 将角度归一化后限制在 -90° 到 +90°。
      */
     public void setAngleDegrees(double angleDegrees) {
         double centerPosition = CENTER_POSITION;
@@ -138,6 +138,7 @@ public final class Turret extends SubsystemBase {
         if (Math.abs(offsetDegrees) > 180.0) {
             offsetDegrees = AngleUnit.normalizeDegrees(offsetDegrees);
         }
+        offsetDegrees = Range.clip(offsetDegrees, -ANGLE_LIMIT_DEGREES, ANGLE_LIMIT_DEGREES);
         double newPosition = Range.clip(centerPosition + offsetDegrees / degreesPerServoRange, 0.0, 1.0);
 
         // Ignore small changes caused by odometry noise.
@@ -152,7 +153,7 @@ public final class Turret extends SubsystemBase {
     }
 
     /**
-     * 最近一次命令的云台角度（0° = 车头，默认范围 -180°~+180°），第一次命令之前是 NaN。
+     * 最近一次命令的云台角度（0° = 车头，范围 -90°~+90°），第一次命令之前是 NaN。
      * 这是命令值不是测量值，遥测 "Turret angle command (deg)" 显示的就是它。
      */
     public double getCommandedAngleDegrees() {

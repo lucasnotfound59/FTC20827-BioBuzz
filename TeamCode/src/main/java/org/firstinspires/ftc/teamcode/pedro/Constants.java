@@ -92,17 +92,17 @@ public final class Constants {
      */
     public static OctoQuadConfig localizerConfig = new OctoQuadConfig(c -> {
         c.name.set("octoquad");
-        c.xPodPort.set(7);
-        c.yPodPort.set(6);
+        c.xPodPort.set(0);
+        c.yPodPort.set(1);
         c.ticksPerUnit.set(505.316944406);
-        c.xPodOffset.set(1.7716535433070866);
-        c.yPodOffset.set(-7.125984251968504);
+        c.xPodOffset.set(0.5511811023622047);
+        c.yPodOffset.set(-7.244094488188977);
         c.xPodDirection.set(OctoQuad.EncoderDirection.FORWARD);
         c.yPodDirection.set(OctoQuad.EncoderDirection.REVERSE);
         c.globalDistanceUnit.set(DistanceUnit.INCH);
         c.offsetUnits.set(DistanceUnit.INCH);
         c.i2cRecoveryMode.set(OctoQuad.I2cRecoveryMode.MODE_1_PERIPH_RST_ON_FRAME_ERR);
-        c.headingScalar.set(1.0413615340272746);
+        c.headingScalar.set(1.0122601823505415);
     });
 
     /** The configured localizer on its own; also what pedro/Tuning hands to the tuners. */
@@ -113,7 +113,7 @@ public final class Constants {
 
     /** The configured drivetrain on its own; also what pedro/Tuning hands to the tuners. */
     public static Mecanum createDrivetrain(HardwareMap hardwareMap) {
-        return new Mecanum(hardwareMap, drivetrainConfig);
+        return new VelocityMecanum(hardwareMap, drivetrainConfig);
     }
 
     /**
