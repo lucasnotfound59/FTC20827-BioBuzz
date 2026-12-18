@@ -11,9 +11,9 @@ import java.util.Arrays;
 import java.util.Map;
 
 /** Converts Pedro's normalized wheel commands to encoder velocity targets. */
-final class VelocityMecanum extends Mecanum {
+public final class VelocityMecanum extends Mecanum {
     // Leave headroom below the configured motor-type speed for loaded wheels.
-    private static final double SPEED_FRACTION = 0.8;
+    public static final double SPEED_FRACTION = 0.8;
 
     private final DcMotorEx[] motors;
     private final double[] fullCommandTicksPerSecond = new double[4];
