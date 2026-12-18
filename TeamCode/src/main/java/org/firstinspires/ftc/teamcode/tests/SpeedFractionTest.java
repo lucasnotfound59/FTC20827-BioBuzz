@@ -8,6 +8,7 @@ import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
+import org.firstinspires.ftc.teamcode.pedro.DriveSpeed;
 import org.firstinspires.ftc.teamcode.pedro.VelocityMecanum;
 import org.firstinspires.ftc.teamcode.subsystems.Drive;
 
@@ -22,16 +23,12 @@ public final class SpeedFractionTest extends LinearOpMode {
             Drive.FRONT_RIGHT_DIRECTION, Drive.BACK_LEFT_DIRECTION, Drive.BACK_RIGHT_DIRECTION};
     private static final double MAX_ERROR = 0.05;
     private final DcMotorEx[] motors = new DcMotorEx[4];
-    private final double[] fullSpeed = new double[4];
-    private double commonRpm;
     private final String[] results = {"Forward pending", "Reverse pending"};
     private String failure;
 
     @Override
     public void runOpMode() {
         telemetry = new JoinedTelemetry(telemetry, PanelsTelemetry.INSTANCE.getFtcTelemetry());
-        // Match VelocityMecanum's common output shaft speed before SPEED_FRACTION.
-        double commonRps = Double.POSITIVE_INFINITY;
         for (int i = 0; i < motors.length; i++) {
             DcMotorEx motor = hardwareMap.get(DcMotorEx.class, NAMES[i]);
             motors[i] = motor;
@@ -39,16 +36,7 @@ public final class SpeedFractionTest extends LinearOpMode {
             motor.setDirection(DIRECTIONS[i]);
             motor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
             motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
-            double ticks = motor.getMotorType().getTicksPerRev();
-            double max = motor.getMotorType().getAchieveableMaxTicksPerSecond();
-            if (!Double.isFinite(ticks) || !Double.isFinite(max) || ticks <= 0 || max <= 0) {
-                throw new IllegalStateException("Check motor type for " + NAMES[i]);
-            }
-            commonRps = Math.min(commonRps, max / ticks);
-            fullSpeed[i] = ticks;
         }
-        commonRpm = commonRps * 60;
-        for (int i = 0; i < motors.length; i++) fullSpeed[i] *= commonRps;
         showSpeedLimits();
         telemetry.addLine("Raise ALL wheels. START, then press A to run. B cancels.");
         telemetry.update();
@@ -82,7 +70,8 @@ public final class SpeedFractionTest extends LinearOpMode {
             else if (best == 0) telemetry.addLine("No passing fraction in both directions.");
             else {
                 telemetry.addData("Highest passing SPEED_FRACTION", "%.2f", best / 100.0);
-                telemetry.addData("Highest passing target", "%.1f RPM", commonRpm * best / 100.0);
+                telemetry.addData("Highest passing wheel RPM", "%.1f",
+                        DriveSpeed.wheelRpm(DriveSpeed.TEST_MAX_TICKS_PER_SECOND * best / 100.0));
                 telemetry.addData("Try on floor first", "%.2f", Math.min(60, best - 10) / 100.0);
                 telemetry.addLine("Verify in Pedro Driving Test. No settings changed.");
             }
@@ -92,15 +81,14 @@ public final class SpeedFractionTest extends LinearOpMode {
     }
 
     private void showSpeedLimits() {
-        telemetry.addData("Common max (1.00)", "%.1f RPM", commonRpm);
-        telemetry.addData("Auto / TeleOp full command", "%.2f = %.1f RPM",
-                VelocityMecanum.SPEED_FRACTION, commonRpm * VelocityMecanum.SPEED_FRACTION);
-        for (int i = 0; i < motors.length; i++) {
-            double rated = motors[i].getMotorType().getMaxRPM();
-            double sdkMax = rated * motors[i].getMotorType().getAchieveableMaxRPMFraction();
-            telemetry.addData(NAMES[i], "rated %.1f / SDK %.1f RPM | 1.00 %.0f ticks/s",
-                    rated, sdkMax, fullSpeed[i]);
-        }
+        double max = DriveSpeed.TEST_MAX_TICKS_PER_SECOND;
+        double full = max * VelocityMecanum.SPEED_FRACTION;
+        telemetry.addData("Motor", "%.0f RPM, %.0f ticks/rev, %.0f:1 to wheel",
+                DriveSpeed.MOTOR_MAX_RPM, DriveSpeed.MOTOR_TICKS_PER_REV, DriveSpeed.MOTOR_REVS_PER_WHEEL_REV);
+        telemetry.addData("Test 1.00", "%.0f motor / %.1f wheel RPM, %.0f ticks/s",
+                DriveSpeed.motorRpm(max), DriveSpeed.wheelRpm(max), max);
+        telemetry.addData("Auto / TeleOp", "%.2f = %.0f motor / %.1f wheel RPM",
+                VelocityMecanum.SPEED_FRACTION, DriveSpeed.motorRpm(full), DriveSpeed.wheelRpm(full));
     }
 
     private boolean active() {
@@ -153,7 +141,7 @@ public final class SpeedFractionTest extends LinearOpMode {
         for (int percent = 40; percent <= limit && active(); percent += 5) {
             Arrays.fill(errors, 0);
             for (int i = 0; i < motors.length; i++) {
-                target[i] = sign * fullSpeed[i] * percent / 100.0;
+                target[i] = sign * DriveSpeed.TEST_MAX_TICKS_PER_SECOND * percent / 100.0;
                 motors[i].setVelocity(target[i]);
             }
             ElapsedTime timer = new ElapsedTime();
@@ -161,8 +149,8 @@ public final class SpeedFractionTest extends LinearOpMode {
             while (active() && timer.milliseconds() < 1200) {
                 double ms = timer.milliseconds();
                 telemetry.addData(direction, "%.2f / %.2f   B cancels", percent / 100.0, limit / 100.0);
-                telemetry.addData("Test target / common max", "%.1f / %.1f RPM",
-                        sign * commonRpm * percent / 100.0, commonRpm);
+                telemetry.addData("Target", "%.0f motor / %.1f wheel RPM",
+                        DriveSpeed.motorRpm(target[0]), DriveSpeed.wheelRpm(target[0]));
                 for (int i = 0; i < motors.length; i++) {
                     double actual = motors[i].getVelocity();
                     double ratio = actual / target[i];
@@ -171,8 +159,8 @@ public final class SpeedFractionTest extends LinearOpMode {
                         return 0;
                     }
                     if (ms >= 600) errors[i] += Math.abs(ratio - 1);
-                    telemetry.addData(NAMES[i], "%.1f RPM | actual/target %.0f / %.0f ticks/s",
-                            actual * commonRpm / fullSpeed[i], actual, target[i]);
+                    telemetry.addData(NAMES[i], "%.0f motor / %.1f wheel RPM | %.0f ticks/s",
+                            DriveSpeed.motorRpm(actual), DriveSpeed.wheelRpm(actual), actual);
                 }
                 if (ms >= 600) samples++;
                 telemetry.update();
