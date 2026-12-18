@@ -12,7 +12,8 @@ import org.firstinspires.ftc.teamcode.pedro.DriveSpeed;
 import org.firstinspires.ftc.teamcode.pedro.VelocityMecanum;
 import org.firstinspires.ftc.teamcode.subsystems.Drive;
 
-import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Wheels off the floor only. Measures unloaded tracking, never writes Pedro settings. */
 @TeleOp(name = "TEST - Speed Fraction", group = "Testing")
@@ -22,8 +23,10 @@ public final class SpeedFractionTest extends LinearOpMode {
     private static final DcMotor.Direction[] DIRECTIONS = {Drive.FRONT_LEFT_DIRECTION,
             Drive.FRONT_RIGHT_DIRECTION, Drive.BACK_LEFT_DIRECTION, Drive.BACK_RIGHT_DIRECTION};
     private static final double MAX_ERROR = 0.05;
+    private static final int SETTLE_MS = 1500;
+    private static final int SAMPLE_MS = 1500;
     private final DcMotorEx[] motors = new DcMotorEx[4];
-    private final String[] results = {"Forward pending", "Reverse pending"};
+    private final List<Stage> results = new ArrayList<>();
     private String failure;
 
     @Override
@@ -42,38 +45,68 @@ public final class SpeedFractionTest extends LinearOpMode {
         telemetry.update();
         waitForStart();
         showSpeedLimits();
-        telemetry.addLine("Wheels clear? Press A to run both directions. B cancels.");
+        telemetry.addLine("Wheels clear? A runs both directions (~80 s). B cancels.");
         telemetry.update();
         while (active() && gamepad1.a) sleep(20);
         while (active() && !gamepad1.a) sleep(20);
         if (!active()) return;
 
-        int best = 0;
         try {
             for (int i = 0; i < motors.length && active(); i++) {
                 checkEncoder(i);
             }
             if (active()) {
                 for (DcMotorEx motor : motors) motor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-                int forward = sweep(1, 100);
-                if (active() && forward > 0) best = sweep(-1, forward);
+                sweep(1);
+                if (active()) sweep(-1);
             }
         } finally {
             for (DcMotorEx motor : motors) motor.setPower(0);
             for (DcMotorEx motor : motors) motor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         }
+        showResults();
+    }
+
+    private void showResults() {
+        int best = 0;
+        int page = 0;
+        for (int i = 0; i < results.size(); i++) {
+            Stage stage = results.get(i);
+            if (stage.percent < 0 && stage.passed()) {
+                for (Stage forward : results) {
+                    if (forward.percent == -stage.percent && forward.passed()) {
+                        best = Math.max(best, forward.percent);
+                    }
+                }
+            }
+            if (stage.maxError() > results.get(page).maxError()) page = i;
+        }
+        boolean held = false;
         while (opModeIsActive()) {
             telemetry.addLine("Stopped. Unloaded results only.");
-            showSpeedLimits();
-            for (String result : results) telemetry.addLine(result);
             if (failure != null) telemetry.addData("Aborted", failure);
             else if (best == 0) telemetry.addLine("No passing fraction in both directions.");
             else {
-                telemetry.addData("Highest passing SPEED_FRACTION", "%.2f", best / 100.0);
-                telemetry.addData("Highest passing wheel RPM", "%.1f",
+                telemetry.addData("Highest passing both ways", "%.2f (%.1f wheel RPM)", best / 100.0,
                         DriveSpeed.wheelRpm(DriveSpeed.TEST_MAX_TICKS_PER_SECOND * best / 100.0));
-                telemetry.addData("Try on floor first", "%.2f", Math.min(60, best - 10) / 100.0);
-                telemetry.addLine("Verify in Pedro Driving Test. No settings changed.");
+            }
+            if (!results.isEmpty()) {
+                int step = gamepad1.dpad_left ? -1 : gamepad1.dpad_right ? 1 : 0;
+                if (!held && step != 0) page = (page + step + results.size()) % results.size();
+                held = step != 0;
+                Stage stage = results.get(page);
+                telemetry.addData("D-pad L/R", "%d/%d | %+d%% %s", page + 1, results.size(),
+                        stage.percent, stage.passed() ? "PASS" : "FAIL");
+                telemetry.addData("Target", "%.1f wheel RPM", DriveSpeed.wheelRpm(stage.target));
+                telemetry.addLine("Mean RPM | bias (+fast) | mean abs error | spread (SD)");
+                for (int i = 0; i < motors.length; i++) {
+                    double mean = stage.sum[i] / stage.samples;
+                    double variance = stage.sumSquares[i] / stage.samples - mean * mean;
+                    telemetry.addData(NAMES[i], "%.1f | %+.1f%% | %.1f%% | %.1f%%",
+                            DriveSpeed.wheelRpm(mean * stage.target), (mean - 1) * 100,
+                            stage.absoluteError[i] * 100 / stage.samples,
+                            Math.sqrt(Math.max(0, variance)) * 100);
+                }
             }
             telemetry.update();
             sleep(100);
@@ -132,57 +165,86 @@ public final class SpeedFractionTest extends LinearOpMode {
         }
     }
 
-    private int sweep(int sign, int limit) {
-        int index = sign > 0 ? 0 : 1;
-        String direction = sign > 0 ? "Forward" : "Reverse";
-        int passed = 0;
-        double[] errors = new double[4];
-        double[] target = new double[4];
-        for (int percent = 40; percent <= limit && active(); percent += 5) {
-            Arrays.fill(errors, 0);
-            for (int i = 0; i < motors.length; i++) {
-                target[i] = sign * DriveSpeed.TEST_MAX_TICKS_PER_SECOND * percent / 100.0;
-                motors[i].setVelocity(target[i]);
-            }
+    private static final class Stage {
+        final int percent;
+        final double target;
+        // Signed target makes a positive bias mean "too fast" in either direction.
+        final double[] sum = new double[4];
+        final double[] sumSquares = new double[4];
+        final double[] absoluteError = new double[4];
+        int samples;
+
+        Stage(int percent) {
+            this.percent = percent;
+            target = DriveSpeed.TEST_MAX_TICKS_PER_SECOND * percent / 100.0;
+        }
+
+        void record(int wheel, double ratio) {
+            sum[wheel] += ratio;
+            sumSquares[wheel] += ratio * ratio;
+            absoluteError[wheel] += Math.abs(ratio - 1);
+        }
+
+        double maxError() {
+            double worst = 0;
+            for (double error : absoluteError) worst = Math.max(worst, error / samples);
+            return worst;
+        }
+
+        boolean passed() {
+            return maxError() <= MAX_ERROR;
+        }
+    }
+
+    private void sweep(int sign) {
+        for (int percent = 40; percent <= 100 && active(); percent += 5) {
+            Stage stage = new Stage(sign * percent);
+            for (DcMotorEx motor : motors) motor.setVelocity(stage.target);
             ElapsedTime timer = new ElapsedTime();
-            int samples = 0;
-            while (active() && timer.milliseconds() < 1200) {
+            double nextDisplay = 0;
+            while (active() && timer.milliseconds() < SETTLE_MS + SAMPLE_MS) {
                 double ms = timer.milliseconds();
-                telemetry.addData(direction, "%.2f / %.2f   B cancels", percent / 100.0, limit / 100.0);
-                telemetry.addData("Target", "%.0f motor / %.1f wheel RPM",
-                        DriveSpeed.motorRpm(target[0]), DriveSpeed.wheelRpm(target[0]));
+                boolean sampling = ms >= SETTLE_MS;
+                boolean display = ms >= nextDisplay;
+                if (display) {
+                    telemetry.addData("Test", "%+d%% %s | B cancels", stage.percent,
+                            sampling ? "sampling" : "settling");
+                    telemetry.addData("Target", "%.0f motor / %.1f wheel RPM | %.0f ticks/s",
+                            DriveSpeed.motorRpm(stage.target), DriveSpeed.wheelRpm(stage.target), stage.target);
+                }
                 for (int i = 0; i < motors.length; i++) {
                     double actual = motors[i].getVelocity();
-                    double ratio = actual / target[i];
+                    double ratio = actual / stage.target;
                     if (!Double.isFinite(ratio) || (ms >= 250 && (ratio < 0.2 || ratio > 1.5))) {
-                        failure = NAMES[i] + " lost tracking at " + percent + "%";
-                        return 0;
+                        failure = NAMES[i] + " lost tracking at " + stage.percent + "%";
+                        return;
                     }
-                    if (ms >= 600) errors[i] += Math.abs(ratio - 1);
-                    telemetry.addData(NAMES[i], "%.0f motor / %.1f wheel RPM | %.0f ticks/s",
-                            DriveSpeed.motorRpm(actual), DriveSpeed.wheelRpm(actual), actual);
+                    if (sampling) stage.record(i, ratio);
+                    if (display) {
+                        telemetry.addData(NAMES[i], "%.0f motor / %.1f wheel RPM | %+.1f%%",
+                                DriveSpeed.motorRpm(actual), DriveSpeed.wheelRpm(actual), (ratio - 1) * 100);
+                    }
                 }
-                if (ms >= 600) samples++;
-                telemetry.update();
+                if (sampling) stage.samples++;
+                if (display) {
+                    telemetry.update();
+                    nextDisplay = ms + 100;
+                }
                 sleep(20);
             }
-            if (!active()) return 0;
-            if (samples < 8) {
-                failure = "Too few samples at " + percent + "%";
-                return 0;
+            if (!active()) return;
+            if (stage.samples < 8) {
+                failure = "Too few samples at " + stage.percent + "%";
+                return;
             }
-            int worst = 0;
-            for (int i = 1; i < motors.length; i++) {
-                if (errors[i] > errors[worst]) worst = i;
+            results.add(stage);
+            // Continue past the 5% diagnostic threshold, but avoid increasing a severe mismatch.
+            if (stage.maxError() > 0.25) {
+                failure = "Tracking error above 25% at " + stage.percent + "%";
+                return;
             }
-            double error = errors[worst] / samples;
-            if (error <= MAX_ERROR) passed = percent;
-            results[index] = String.format("%s passed %d%% | %d%% %s error %.1f%%",
-                    direction, passed, percent, NAMES[worst], error * 100);
-            if (error > MAX_ERROR) break;
         }
         for (DcMotorEx motor : motors) motor.setVelocity(0);
         awaitStandstill();
-        return passed;
     }
 }
