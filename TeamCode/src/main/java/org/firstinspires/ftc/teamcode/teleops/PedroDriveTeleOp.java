@@ -14,6 +14,7 @@ import org.firstinspires.ftc.teamcode.subsystems.GamepadConfig;
 import org.firstinspires.ftc.teamcode.subsystems.Turret;
 import org.firstinspires.ftc.teamcode.utils.Alliance;
 import org.firstinspires.ftc.teamcode.utils.AutoHandoff;
+import org.firstinspires.ftc.teamcode.utils.ShotSpeedCalibration;
 
 import java.util.Locale;
 
@@ -48,6 +49,7 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
     private final Points.CellSelector aimSelector = new Points.CellSelector();
     // CELL selected for auto-aim; null until the first valid pose.
     private Pose aimTarget;
+    private double cellDistance;
 
     /**
      * Sends the driver's input to the follower. forward is robot/driver-frame +x, lateral is
@@ -63,13 +65,9 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
         return false;
     }
 
-    /** AUTO uses the alliance driver frame; standalone driving uses heading zero as forward. */
+    /** Returns robot heading relative to the selected alliance's driver forward. */
     protected final double headingFromDriverForward() {
-        return follower.pose().heading() - (usingHandoff ? alliance.driverForwardHeading() : 0.0);
-    }
-
-    protected final boolean isUsingAutoHandoff() {
-        return usingHandoff;
+        return follower.pose().heading() - alliance.driverForwardHeading();
     }
 
     @Override
@@ -167,12 +165,18 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
         if (robotPose != null) {
             aimTarget = aimSelector.select(alliance, robotPose.y());
         }
+        cellDistance = ShotSpeedCalibration.distanceToCell(robotPose, aimTarget);
         if (turretFrontLocked) {
             turret.lockTurret();
         } else if (robotPose != null) {
             turret.aimAt(robotPose, aimTarget);
         }
         // No pose yet: keep the last command.
+    }
+
+    @Override
+    protected final double distanceToCell() {
+        return cellDistance;
     }
 
     private Pose shootingTarget(boolean first) {
@@ -230,7 +234,7 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
         if (aimTarget != null) {
             double dx = aimTarget.x() - pose.x();
             double dy = aimTarget.y() - pose.y();
-            telemetry.addData("Distance to CELL (in)", "%.1f", Math.hypot(dx, dy));
+            telemetry.addData("Distance to CELL (in)", "%.1f", cellDistance);
             if (turretFrontLocked) {
                 return;
             }

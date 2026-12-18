@@ -24,6 +24,7 @@ import org.firstinspires.ftc.teamcode.subsystems.Gate;
 import org.firstinspires.ftc.teamcode.subsystems.Intake;
 import org.firstinspires.ftc.teamcode.subsystems.PathFollower;
 import org.firstinspires.ftc.teamcode.subsystems.Shooter;
+import org.firstinspires.ftc.teamcode.utils.ShotSpeedCalibration;
 import org.firstinspires.ftc.teamcode.subsystems.Turret;
 import org.firstinspires.ftc.teamcode.utils.Alliance;
 import org.firstinspires.ftc.teamcode.utils.AutoHandoff;
@@ -85,6 +86,7 @@ public abstract class BaseAuto extends CommandOpMode {
     private final Points.CellSelector aimSelector = new Points.CellSelector();
     // CELL the turret is currently aiming at; null until the first valid pose.
     private Pose aimTarget;
+    private double shotVelocity;
     private final ElapsedTime autoTimer = new ElapsedTime();
     private final Set<String> setupWarnings = new LinkedHashSet<>();
     private Pose startFieldPose;
@@ -143,6 +145,9 @@ public abstract class BaseAuto extends CommandOpMode {
     public final void preRun() {
         // Discard whatever the odometry picked up while the robot was being placed.
         follower.setPose(startFieldPose);
+        aimTarget = aimSelector.select(alliance, startFieldPose.y());
+        shotVelocity = ShotSpeedCalibration.targetVelocity(
+                ShotSpeedCalibration.distanceToCell(startFieldPose, aimTarget));
         autoTimer.reset();
         // Routines explicitly select collection, loaded transport, or shooting power.
         intake.stop();
@@ -156,8 +161,6 @@ public abstract class BaseAuto extends CommandOpMode {
             CommandScheduler.getInstance().cancelAll();
             stopAll();
         }
-        super.run();
-
         // Continuous self-aim from the live odometry pose, no overrides. Skipped once the
         // end guard has released the turret so nothing re-powers it before TELEOP (G403).
         Pose aimPose = follower.getPose();
@@ -165,6 +168,12 @@ public abstract class BaseAuto extends CommandOpMode {
             aimTarget = aimSelector.select(alliance, aimPose.y());
             turret.aimAt(aimPose, aimTarget);
         }
+        double distance = ShotSpeedCalibration.distanceToCell(aimPose, aimTarget);
+        shotVelocity = ShotSpeedCalibration.targetVelocity(distance);
+        if (!endGuardTripped && shooter.isFlywheelRequested()) {
+            shooter.shoot(shotVelocity);
+        }
+        super.run();
 
         telemetry.addData("Alliance", alliance);
         telemetry.addData("AUTO time left (s)", secondsLeft());
@@ -176,6 +185,13 @@ public abstract class BaseAuto extends CommandOpMode {
         // Same wording as the TeleOp so a missing shooter is obvious on the Driver Station.
         telemetry.addData("Shooter", shooter.isAvailable() ? "ready" : "no hardware - shooting skipped");
         telemetry.addData("Shooter Velocity Command", shooter.getCommandedVelocity());
+        telemetry.addData("Distance to CELL (in)", "%.1f", distance);
+        telemetry.addData("Shot speed mode", Shooter.USE_VELOCITY
+                ? ShotSpeedCalibration.status(distance) : "Open-loop power");
+        if (Shooter.USE_VELOCITY) {
+            telemetry.addData("Shot speed target (ticks/s)", "%.1f", shotVelocity);
+        }
+        telemetry.addData("Shooter Power Command", shooter.getCommandedPower());
         telemetry.addData("Shooter Encoder Mismatch", shooter.isEncoderMismatch());
         telemetry.addData("Turret angle command (deg)", turret.getCommandedAngleDegrees());
         telemetry.addData("Turret servo command", turret.getCommandedPosition());
@@ -371,7 +387,7 @@ public abstract class BaseAuto extends CommandOpMode {
     }
 
     protected final Command spinUp() {
-        return new InstantCommand(shooter::shoot, shooter);
+        return new InstantCommand(() -> shooter.shoot(shotVelocity), shooter);
     }
 
     protected final Command deploySplitter() {

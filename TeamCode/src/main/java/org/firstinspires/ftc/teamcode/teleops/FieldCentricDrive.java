@@ -6,8 +6,8 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import org.firstinspires.ftc.teamcode.subsystems.GamepadConfig;
 
 /**
- * Field-centric manual drive: with AUTO handoff, stick-forward moves away from the alliance's
- * drivers (+x RED, -x BLUE). Without handoff, heading zero is forward for either alliance.
+ * Field-centric manual drive: stick-forward moves away from the selected alliance's
+ * drivers (+x RED, -x BLUE).
  * Pose, B/X paths and AUTO handoff come from {@link PedroDriveTeleOp}.
  */
 @TeleOp(name = "Field-Centric")
@@ -40,9 +40,7 @@ public final class FieldCentricDrive extends PedroDriveTeleOp {
     @Override
     protected String stickFrameHint() {
         return (robotCentric ? "ROBOT: forward follows the robot."
-                : isUsingAutoHandoff()
-                        ? "FIELD: forward away from drivers (+x RED, -x BLUE)."
-                        : "FIELD: standalone, heading zero is forward (+x).")
+                : "FIELD: forward away from drivers (+x RED, -x BLUE).")
                 + " D-pad right: toggle drive frame and cancel the current path.";
     }
 }

@@ -10,6 +10,7 @@ import org.firstinspires.ftc.teamcode.subsystems.Gate;
 import org.firstinspires.ftc.teamcode.subsystems.Intake;
 import org.firstinspires.ftc.teamcode.subsystems.Shooter;
 import org.firstinspires.ftc.teamcode.subsystems.Turret;
+import org.firstinspires.ftc.teamcode.utils.ShotSpeedCalibration;
 
 /** Shared hardware, controls, and lifecycle for drive TeleOps. */
 public abstract class BaseDriveTeleOp extends CommandOpMode {
@@ -72,15 +73,20 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
         splitterButtonWasHeld = splitterHeld;
 
         boolean fireHeld = controls.isFireHeld();
-        if (controls.isSpinUpHeld() || fireHeld) {
-            shooter.shoot();
+        boolean spinUpHeld = controls.isSpinUpHeld();
+        updateTurret(turret);
+        double distance = distanceToCell();
+        double targetVelocity = ShotSpeedCalibration.targetVelocity(distance);
+        if (spinUpHeld || fireHeld) {
+            shooter.shoot(targetVelocity);
         } else {
             shooter.stopFlywheel();
         }
-        updateTurret(turret);
 
-        // Feed only while shooting is requested and the flywheel is fast enough.
+        // Open the gate only while shooting is requested and the flywheel is fast enough.
         boolean gateOpen = fireHeld && shooter.canOpenGate();
+        boolean collecting = !fireHeld && controls.isIntakeHeld();
+        boolean ejecting = !fireHeld && !collecting && controls.isOuttakeHeld();
 
         if (gateOpen) {
             gate.open();
@@ -88,12 +94,15 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
             shooter.runPreshooter();
         } else {
             gate.close();
-            if (!fireHeld && controls.isIntakeHeld()) {
-                intake.runIntake();
-                shooter.preshooterForIntake();
-            } else if (!fireHeld && controls.isOuttakeHeld()) {
+            if (ejecting) {
                 intake.runOuttake();
                 shooter.preshooterForOuttake();
+            } else if (spinUpHeld) {
+                intake.runIntakeSlow();
+                shooter.runPreshooterSlow();
+            } else if (collecting) {
+                intake.runIntake();
+                shooter.preshooterForIntake();
             } else {
                 intake.stop();
                 shooter.stopPreshooter();
@@ -101,6 +110,12 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
         }
 
         addDriveTelemetry();
+        telemetry.addData("Shot speed mode", Shooter.USE_VELOCITY
+                ? ShotSpeedCalibration.status(distance) : "Open-loop power");
+        if (Shooter.USE_VELOCITY) {
+            telemetry.addData("Shot speed target (ticks/s)", "%.1f", targetVelocity);
+        }
+        telemetry.addData("Shooter Power Command", shooter.getCommandedPower());
         telemetry.addData("Shooter", shooter.isAvailable() ? "ready" : "no hardware - shooting disabled");
         telemetry.addData("Shooter Left Power Actual", shooter.getLeftPower());
         telemetry.addData("Shooter Right Power Actual", shooter.getRightPower());
@@ -125,6 +140,8 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
 
     /** Updates the turret every TeleOp loop in the selected mode. */
     protected abstract void updateTurret(Turret turret);
+
+    protected abstract double distanceToCell();
 
     protected abstract void stopDrive();
 

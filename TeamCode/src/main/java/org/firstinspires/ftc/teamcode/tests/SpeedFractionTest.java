@@ -136,8 +136,8 @@ public final class SpeedFractionTest extends LinearOpMode {
         int[] start = new int[4];
         for (int i = 0; i < motors.length; i++) start[i] = motors[i].getCurrentPosition();
         ElapsedTime timer = new ElapsedTime();
-        motors[wheel].setPower(0.20);
-        while (active() && timer.milliseconds() < 350) sleep(15);
+        motors[wheel].setPower(0.50);
+        while (active() && timer.milliseconds() < 500) sleep(15);
         motors[wheel].setPower(0);
         if (!active()) return;
         for (int i = 0; i < motors.length; i++) {

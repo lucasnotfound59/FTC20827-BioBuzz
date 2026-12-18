@@ -48,7 +48,7 @@ public final class Turret extends SubsystemBase {
 
     // 舵机在 CENTER_POSITION 时，云台相对车头朝向 0°（正车头）。
     private static final double CENTER_ANGLE_DEGREES = 0.0;
-    private static final double ANGLE_LIMIT_DEGREES = 90.0;
+    private static final double ANGLE_LIMIT_DEGREES = 70.0;
     // 直连齿轮比 1:1。
     private static final double SERVO_TO_TURRET_RATIO = 1.0;
     // 舵机在 PWM 500~2500 µs 之间转过的角度（Servo 模式，配合 Axon 编程器的设置）。
@@ -58,7 +58,7 @@ public final class Turret extends SubsystemBase {
     // ---------- 以下参数可以在 Panels 里实时调（重启机器人控制器 App 后恢复为这里的值） ----------
 
     // 云台正对车头时的舵机位置。
-    public static double CENTER_POSITION = 0.5;
+    public static double CENTER_POSITION = 0.52;
     // 舵机位置从 0 到 1 云台转过的角度 = 舵机全行程 / 齿轮比（360° / 1 = 360°）。
     // 自瞄方向正确但角度成比例偏大/偏小时在 Panels 调：新值 = 当前值 × 命令角度 / 实际角度。
     // setAngleDegrees 每次都读，Panels 改完立即生效；非正数或 NaN 时忽略角度指令。

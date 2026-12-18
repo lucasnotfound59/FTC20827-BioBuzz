@@ -127,8 +127,8 @@ public final class Points {
         // Estimated opening centers with the corresponding CELL up. Heading is unused.
         // FIRST manual Fig. 9-10 puts the HIVE centerlines 25.5 inches apart.
         // Used by the TeleOp and AUTO turret auto-aim.
-        public static Point CELL_AUDIENCE = new Point(58.0, 53.0, 0);
-        public static Point CELL_SCORING = new Point(58.0, 88.5, 0);
+        public static Point CELL_AUDIENCE = new Point(58.5, 48.1, 0);
+        public static Point CELL_SCORING = new Point(58.5, 87.4, 0);
 
         // ---------- Bezier control points
         /** start2 → shoot2, from RedCooperateUp.pp.json. */

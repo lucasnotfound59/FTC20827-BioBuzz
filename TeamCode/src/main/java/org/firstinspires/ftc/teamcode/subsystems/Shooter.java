@@ -20,37 +20,42 @@ import org.jetbrains.annotations.NotNull;
  */
 @Configurable
 public final class Shooter extends SubsystemBase {
-    // Shared velocity in encoder ticks per second; tune in Panels.
-    public static double SHOOT_VELOCITY = 1470;
-    // True uses the custom PID below; false uses the Hub's existing velocity controller.
-    public static boolean USE_PID = true;
+    public static boolean USE_VELOCITY = true;
+    public static double SHOOT_POWER = 0.0;
+    // Fixed speed in velocity mode; reference speed for gate readiness in power mode.
+    public static double SHOOT_VELOCITY = 1450;
+    // In velocity mode, choose between custom PIDF and the Hub's velocity controller.
+    public static boolean USE_PIDF = true;
     // Custom PID gains produce motor power from ticks/s error. Tune in Panels;
     // Hub PIDF tuner coefficients are incompatible. Zeros leave the motor off.
-    public static double VELOCITY_P = 0.0043;//original 0.004
+    public static double VELOCITY_P = 0.015;//original 0.004
     public static double VELOCITY_I = 0;
     public static double VELOCITY_D = 0.0002;
     // Feedforward adds VELOCITY_F * target ticks/s to the PID power. Start near
     // 1 / (full-power ticks/s), e.g. 1 / 2800 ≈ 0.00036, then lower I.
-    public static boolean USE_F = true;
-    public static double VELOCITY_F = 0.00041;//original 0.00036
+    // Set VELOCITY_F to zero to tune feedback alone.
+    public static double VELOCITY_F = 0.00043;//original 0.00036
     // Flag the encoders when they disagree by more than this fraction of the
     // faster reading; below the minimum speed the ratio is too noisy to judge.
     public static double ENCODER_MISMATCH_RATIO = 0.2;
     public static double ENCODER_CHECK_MIN_VELOCITY = 300;
     // isAtSpeed() passes when the measured speed is within this many ticks/s of the target.
-    public static double OPEN_GATE_TOLERANCE = 100;
-    public static double PRESHOOTER_POWER = Intake.SHOOT_INTAKE_POWER; // Signed open-loop power, tunable in Panels.
+    public static double OPEN_GATE_TOLERANCE = 200;
+    public static double PRESHOOTER_POWER = 1.0; // Signed open-loop power, tunable in Panels.
+    public static double PRESHOOTER_SLOW_POWER = 0.5;
     private final DcMotorEx shooterLeft;
     private final DcMotorEx shooterRight;
     private final DcMotor preShooter;
     private final ElapsedTime loopTimer = new ElapsedTime();
     private double commandedVelocity;
+    private double commandedPower;
     private double measuredVelocity;
     private double integral;
     private double previousError;
     private boolean hasPreviousError;
-    private boolean usingPid;
-    private boolean usingF;
+    private boolean usingPidf;
+    private boolean usingVelocity;
+    private boolean flywheelRequested;
     private boolean encoderMismatch;
 
     public Shooter(@NotNull final HardwareMap hMap) {
@@ -76,15 +81,13 @@ public final class Shooter extends SubsystemBase {
             preShooter.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         }
 
-        usingPid = USE_PID;
-        usingF = USE_F;
+        usingPidf = USE_PIDF;
+        usingVelocity = USE_VELOCITY;
         if (shooterLeft != null) {
-            shooterLeft.setMode(usingPid ? DcMotor.RunMode.RUN_WITHOUT_ENCODER
-                    : DcMotor.RunMode.RUN_USING_ENCODER);
+            shooterLeft.setMode(flywheelRunMode());
         }
         if (shooterRight != null) {
-            shooterRight.setMode(usingPid ? DcMotor.RunMode.RUN_WITHOUT_ENCODER
-                    : DcMotor.RunMode.RUN_USING_ENCODER);
+            shooterRight.setMode(flywheelRunMode());
         }
         stop();
     }
@@ -95,15 +98,38 @@ public final class Shooter extends SubsystemBase {
     }
 
     public void shoot() {
-        setVelocity(SHOOT_VELOCITY);
+        shoot(SHOOT_VELOCITY);
+    }
+
+    public void shoot(double velocity) {
+        if (!isAvailable()) {
+            return;
+        }
+        updateControlMode();
+        flywheelRequested = true;
+        if (usingVelocity) {
+            setVelocity(velocity);
+        } else {
+            double power = SHOOT_POWER;
+            commandedPower = Double.isFinite(power) ? Math.max(-1.0, Math.min(1.0, power)) : 0.0;
+            shooterLeft.setPower(commandedPower);
+            shooterRight.setPower(commandedPower);
+        }
     }
 
     // Call after checking shooter speed and opening the gate for feeding.
     public void runPreshooter() {
+        setPreshooterPower(PRESHOOTER_POWER);
+    }
+
+    public void runPreshooterSlow() {
+        setPreshooterPower(PRESHOOTER_SLOW_POWER);
+    }
+
+    private void setPreshooterPower(double power) {
         if (preShooter == null) {
             return;
         }
-        double power = PRESHOOTER_POWER;
         preShooter.setPower(Double.isFinite(power) ? Math.max(-1.0, Math.min(1.0, power)) : 0.0);
     }
 
@@ -125,20 +151,17 @@ public final class Shooter extends SubsystemBase {
         }
         preShooter.setPower(-0.5);
     }
-    public void setVelocity(double velocity) {
-        if (!isAvailable()) {
-            return;
-        }
-        updateControlMode();
+    private void setVelocity(double velocity) {
         if (velocity == 0.0) {
             stop();
             return;
         }
-        if (velocity != commandedVelocity) {
+        // Keep the PID history through small target changes from live distance tracking.
+        if (commandedVelocity == 0.0 || Math.abs(velocity - commandedVelocity) > OPEN_GATE_TOLERANCE) {
             resetController();
         }
         commandedVelocity = velocity;
-        if (!usingPid) {
+        if (!usingPidf) {
             shooterLeft.setVelocity(velocity);
             shooterRight.setVelocity(velocity);
         }
@@ -149,27 +172,24 @@ public final class Shooter extends SubsystemBase {
         if (!isAvailable()) {
             return;
         }
-        updateControlMode();
-        if (commandedVelocity == 0.0) {
+        if (!isFlywheelRequested()) {
             return;
         }
         measuredVelocity = measureVelocity();
-        if (!usingPid) {
+        if (!usingVelocity) {
+            return;
+        }
+        if (!usingPidf) {
             shooterLeft.setVelocity(commandedVelocity);
             shooterRight.setVelocity(commandedVelocity);
             return;
-        }
-        if (usingF != USE_F) {
-            // The integral was built for the old feedforward; start it fresh.
-            usingF = USE_F;
-            resetController();
         }
 
         double dt = Math.max(loopTimer.seconds(), 0.001);
         loopTimer.reset();
         double error = commandedVelocity - measuredVelocity;
         double slope = hasPreviousError ? (error - previousError) / dt : 0.0;
-        double feedforward = usingF ? VELOCITY_F * commandedVelocity : 0.0;
+        double feedforward = VELOCITY_F * commandedVelocity;
         double base = feedforward + VELOCITY_P * error + VELOCITY_D * slope;
         double candidateIntegral = integral + error * dt;
         double trial = base + VELOCITY_I * candidateIntegral;
@@ -199,7 +219,7 @@ public final class Shooter extends SubsystemBase {
 
     public void stopFlywheel() {
         if (shooterLeft != null && shooterRight != null) {
-            if (usingPid) {
+            if (flywheelRunMode() == DcMotor.RunMode.RUN_WITHOUT_ENCODER) {
                 shooterLeft.setPower(0.0);
                 shooterRight.setPower(0.0);
             } else {
@@ -209,6 +229,8 @@ public final class Shooter extends SubsystemBase {
             }
         }
         commandedVelocity = 0.0;
+        commandedPower = 0.0;
+        flywheelRequested = false;
         measuredVelocity = 0.0;
         encoderMismatch = false;
         resetController();
@@ -231,23 +253,20 @@ public final class Shooter extends SubsystemBase {
     }
 
     private void updateControlMode() {
-        if (usingPid == USE_PID) {
+        if (usingVelocity == USE_VELOCITY && usingPidf == USE_PIDF) {
             return;
         }
         // Stop in the old mode before switching, including live Panels changes.
-        if (usingPid) {
-            shooterLeft.setPower(0.0);
-            shooterRight.setPower(0.0);
-        } else {
-            shooterLeft.setVelocity(0.0);
-            shooterRight.setVelocity(0.0);
-        }
-        usingPid = USE_PID;
-        shooterLeft.setMode(usingPid ? DcMotor.RunMode.RUN_WITHOUT_ENCODER
-                : DcMotor.RunMode.RUN_USING_ENCODER);
-        shooterRight.setMode(usingPid ? DcMotor.RunMode.RUN_WITHOUT_ENCODER
-                : DcMotor.RunMode.RUN_USING_ENCODER);
-        resetController();
+        stopFlywheel();
+        usingVelocity = USE_VELOCITY;
+        usingPidf = USE_PIDF;
+        shooterLeft.setMode(flywheelRunMode());
+        shooterRight.setMode(flywheelRunMode());
+    }
+
+    private DcMotor.RunMode flywheelRunMode() {
+        return usingVelocity && !usingPidf ? DcMotor.RunMode.RUN_USING_ENCODER
+                : DcMotor.RunMode.RUN_WITHOUT_ENCODER;
     }
 
     private void resetController() {
@@ -262,10 +281,19 @@ public final class Shooter extends SubsystemBase {
         return commandedVelocity;
     }
 
+    public double getCommandedPower() {
+        return commandedPower;
+    }
+
+    public boolean isFlywheelRequested() {
+        return flywheelRequested;
+    }
+
     /** True when the measured velocity exceeds the gate-opening threshold for a positive target. */
     public boolean canOpenGate() {
-        return isAvailable() && commandedVelocity > 0.0
-                && measuredVelocity > commandedVelocity - OPEN_GATE_TOLERANCE;
+        double reference = usingVelocity ? commandedVelocity : SHOOT_VELOCITY;
+        return isAvailable() && reference > 0.0 && (usingVelocity || commandedPower > 0.0)
+                && measuredVelocity > Math.max(0.0, reference - OPEN_GATE_TOLERANCE);
     }
 
     /** True while the two shooter encoders disagree; check the wiring. */

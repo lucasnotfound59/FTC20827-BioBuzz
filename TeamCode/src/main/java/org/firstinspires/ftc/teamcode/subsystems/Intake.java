@@ -11,12 +11,11 @@ import com.seattlesolvers.solverslib.command.SubsystemBase;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Owns the intake motor and positional splitter servo.
+ * Owns the intake motor and the two mirrored positional splitter servos.
  *
- * <p>Both devices are optional: when the intake is off the robot (maintenance, testing without
+ * <p>The devices are optional: when the intake is off the robot (maintenance, testing without
  * it) a missing device disables just that part instead of crashing INIT. With no intake motor
- * {@link #isAvailable()} is false and power commands no-op; splitter commands no-op without
- * the splitter servo. The OpMode telemetry shows the disabled state.
+ * {@link #isAvailable()} is false and power commands no-op. Splitter commands require both servos.
  */
 @Configurable
 public final class Intake extends SubsystemBase {
@@ -25,23 +24,26 @@ public final class Intake extends SubsystemBase {
     // Shared shooting/feed power for every auto and TeleOp; collection uses INTAKE_POWER.
     public static double SHOOT_INTAKE_POWER = 1;
     // Holds collected POLLEN in the intake while driving to a shooting position.
-    public static double INTAKE_SLOW_POWER = 0.25;
+    public static double INTAKE_SLOW_POWER = 1.0;
     public static double OUTTAKE_POWER = -1.0;
     // Initial position commands. Calibrate both endpoints for the installed linkage in Panels.
-    public static double SPLITTER_DEPLOY_POSITION = 0.6;
-    public static double SPLITTER_RETRACT_POSITION = 0.4;
+    public static double SPLITTER_DEPLOY_POSITION = 0.515;
+    public static double SPLITTER_RETRACT_POSITION = 0.8;
 
-    private final Servo splitter;
+    private final Servo splitterLeft;
+    private final Servo splitterRight;
     private final DcMotorEx intake;
     private double commandedPower;
 
     public Intake(@NotNull final HardwareMap hMap) {
         // tryGet returns null for a disconnected device so the OpMode still runs without it.
         intake = hMap.tryGet(DcMotorEx.class, "intake");
-        splitter = hMap.tryGet(Servo.class, "splitter");
+        splitterLeft = hMap.tryGet(Servo.class, "splitterLeft");
+        splitterRight = hMap.tryGet(Servo.class, "splitterRight");
 
-        if (splitter != null) {
-            splitter.setDirection(Servo.Direction.FORWARD);
+        if (hasSplitter()) {
+            splitterLeft.setDirection(Servo.Direction.FORWARD);
+            splitterRight.setDirection(Servo.Direction.FORWARD);
             retractSplitter();
         }
         if (intake != null) {
@@ -98,15 +100,21 @@ public final class Intake extends SubsystemBase {
     }
 
     public double getSplitterPosition() {
-        return splitter == null ? Double.NaN : splitter.getPosition();
+        return hasSplitter() ? splitterLeft.getPosition() : Double.NaN;
     }
 
     private boolean setSplitterPosition(double position) {
-        if (splitter == null || !Double.isFinite(position)) {
+        if (!hasSplitter() || !Double.isFinite(position)) {
             return false;
         }
-        splitter.setPosition(Math.max(0.0, Math.min(1.0, position)));
+        double limitedPosition = Math.max(0.0, Math.min(1.0, position));
+        splitterLeft.setPosition(limitedPosition);
+        splitterRight.setPosition(limitedPosition);
         return true;
+    }
+
+    private boolean hasSplitter() {
+        return splitterLeft != null && splitterRight != null;
     }
 
     /** Last successfully written command, not a measurement of mechanism motion. */
