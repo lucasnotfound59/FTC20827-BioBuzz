@@ -44,13 +44,6 @@ public final class VelocityMecanum extends Mecanum {
     }
 
     @Override
-    public double[] computeWheelPowersUnnormalized(DrivePowers powers) {
-        // Compensate for the mirrored mecanum roller layout.
-        return super.computeWheelPowersUnnormalized(
-                new DrivePowers(powers.forward(), -powers.strafe(), powers.turn()));
-    }
-
-    @Override
     public void applyDrive(DrivePowers powers) {
         double[] mixed = computeWheelPowersUnnormalized(powers);
         double peak = 0.0;
