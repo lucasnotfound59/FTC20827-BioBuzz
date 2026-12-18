@@ -9,6 +9,7 @@ import com.pedropathing.paths.interpolator.Interpolator;
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.teamcode.autos.Points;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
+import org.firstinspires.ftc.teamcode.pedro.VelocityMecanum;
 import org.firstinspires.ftc.teamcode.subsystems.GamepadConfig;
 import org.firstinspires.ftc.teamcode.subsystems.Turret;
 import org.firstinspires.ftc.teamcode.utils.Alliance;
@@ -32,6 +33,7 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
 
     // Turn on in Panels to show the raw gamepad stick axes (controller axis debugging only).
     public static boolean SHOW_RAW_STICKS = false;
+    public static boolean SHOW_WHEEL_RPM = true;
 
     protected Follower follower;
     private GamepadConfig controls;
@@ -204,6 +206,9 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
     protected final void addDriveTelemetry() {
         Pose pose = follower.pose();
         telemetry.addData("Pedro", follower.mode());
+        if (SHOW_WHEEL_RPM && follower.drivetrain instanceof VelocityMecanum) {
+            ((VelocityMecanum) follower.drivetrain).addWheelTelemetry(telemetry);
+        }
         telemetry.addData("Drive frame", stickFrameHint());
         // Raw stick axes only when SHOW_RAW_STICKS is switched on in Panels, so these
         // diagnostic lines do not crowd the match screen. Up on the left stick must read

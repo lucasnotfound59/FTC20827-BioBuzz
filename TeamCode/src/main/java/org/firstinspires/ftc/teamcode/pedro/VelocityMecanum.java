@@ -7,6 +7,8 @@ import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
+import org.firstinspires.ftc.robotcore.external.Telemetry;
+
 import java.util.Arrays;
 import java.util.Map;
 
@@ -16,6 +18,8 @@ public final class VelocityMecanum extends Mecanum {
     public static final double SPEED_FRACTION = 0.8;
 
     private final DcMotorEx[] motors;
+    private final double[] measuredRpm = new double[4];
+    private long nextRpmSample;
     private final double[] fullCommandTicksPerSecond = new double[4];
     private DrivePowers command = DrivePowers.zero();
     private double powerScale = 1.0;
@@ -86,6 +90,21 @@ public final class VelocityMecanum extends Mecanum {
     public void stop(boolean brake) {
         setZeroPowerBehavior(brake ? DcMotor.ZeroPowerBehavior.BRAKE : DcMotor.ZeroPowerBehavior.FLOAT);
         releaseVelocity();
+    }
+
+    /** Limit encoder reads to 10 Hz while keeping all four values on every telemetry frame. */
+    public void addWheelTelemetry(Telemetry telemetry) {
+        long now = System.nanoTime();
+        if (nextRpmSample == 0 || now - nextRpmSample >= 0) {
+            for (int i = 0; i < motors.length; i++) {
+                measuredRpm[i] = motors[i].getVelocity() * 60.0 / motors[i].getMotorType().getTicksPerRev();
+            }
+            nextRpmSample = now + 100_000_000L;
+        }
+        telemetry.addData("FL RPM", measuredRpm[0]);
+        telemetry.addData("FR RPM", measuredRpm[1]);
+        telemetry.addData("BL RPM", measuredRpm[2]);
+        telemetry.addData("BR RPM", measuredRpm[3]);
     }
 
     @Override
