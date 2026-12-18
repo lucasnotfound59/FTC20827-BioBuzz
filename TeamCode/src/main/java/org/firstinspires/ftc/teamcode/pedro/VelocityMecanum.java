@@ -10,6 +10,7 @@ import com.qualcomm.robotcore.hardware.HardwareMap;
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.Map;
 
 /** Converts Pedro's normalized wheel commands to encoder velocity targets. */
@@ -18,7 +19,8 @@ public final class VelocityMecanum extends Mecanum {
     public static final double SPEED_FRACTION = 0.8;
 
     private final DcMotorEx[] motors;
-    private final double[] measuredRpm = new double[4];
+    private static final String[] RPM_LABELS = {"FL RPM", "FR RPM", "BL RPM", "BR RPM"};
+    private final String[] rpmReadings = new String[4];
     private long nextRpmSample;
     private final double[] fullCommandTicksPerSecond = new double[4];
     private DrivePowers command = DrivePowers.zero();
@@ -97,14 +99,16 @@ public final class VelocityMecanum extends Mecanum {
         long now = System.nanoTime();
         if (nextRpmSample == 0 || now - nextRpmSample >= 0) {
             for (int i = 0; i < motors.length; i++) {
-                measuredRpm[i] = motors[i].getVelocity() * 60.0 / motors[i].getMotorType().getTicksPerRev();
+                double toRpm = 60.0 / motors[i].getMotorType().getTicksPerRev();
+                double target = wheelPowers[i] * fullCommandTicksPerSecond[i] * toRpm;
+                double actual = motors[i].getVelocity() * toRpm;
+                rpmReadings[i] = String.format(Locale.US, "Target %.1f / Actual %.1f", target, actual);
             }
             nextRpmSample = now + 100_000_000L;
         }
-        telemetry.addData("FL RPM", measuredRpm[0]);
-        telemetry.addData("FR RPM", measuredRpm[1]);
-        telemetry.addData("BL RPM", measuredRpm[2]);
-        telemetry.addData("BR RPM", measuredRpm[3]);
+        for (int i = 0; i < motors.length; i++) {
+            telemetry.addData(RPM_LABELS[i], rpmReadings[i]);
+        }
     }
 
     @Override
