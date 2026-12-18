@@ -14,3 +14,17 @@ AI 不自动启动、探测、连接、截图或浏览器确认 Dashboard。人�
 硬违规或规则冲突不能声称交付通过；soft 提醒如实报告。work 返回 diagnostics/auditStatus 时，用户摘要必须报告审计不完整或未知；内核结果和收据仍保留，收据不代表独立审计完整。编译通过不等于真机验证通过。
 不自动 commit/push，不切换用户分支；不要编辑本段，项目补充说明写在托管段外。
 <!-- END FTC-KNOWLEDGE-BANK -->
+
+## Gradle 构建
+
+默认复用 Android Studio 的 Gradle 缓存，先离线构建。在仓库根目录用 PowerShell 运行以下命令，环境变量仅对当前会话生效。
+
+```powershell
+$env:JAVA_HOME = 'D:\Jet Brains\Android Studio\jbr'
+$env:GRADLE_USER_HOME = $env:JAVA_HOME
+.\gradlew.bat :TeamCode:assembleDebug --offline
+```
+
+本机的 Gradle JDK 和 Gradle 用户目录恰好相同。其他机器请分别使用 Android Studio 中配置的实际路径。
+
+仅当离线构建明确报告缺少缓存依赖（如 `No cached version available for offline mode`）时，才在同一会话中去掉 `--offline` 联网重试同一任务。补齐依赖后恢复离线构建。编译错误、权限问题或缓存锁冲突应按报错处理，不触发联网重试。
