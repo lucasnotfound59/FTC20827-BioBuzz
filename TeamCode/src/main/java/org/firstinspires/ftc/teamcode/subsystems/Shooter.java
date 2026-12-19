@@ -20,6 +20,7 @@ import org.jetbrains.annotations.NotNull;
  */
 @Configurable
 public final class Shooter extends SubsystemBase {
+    public static boolean TELEOP_ALWAYS_ON = false;
     public static boolean USE_VELOCITY = true;
     public static double SHOOT_POWER = 0.0;
     // Fixed speed in velocity mode; reference speed for gate readiness in power mode.
@@ -28,7 +29,7 @@ public final class Shooter extends SubsystemBase {
     public static boolean USE_PIDF = true;
     // Custom PID gains produce motor power from ticks/s error. Tune in Panels;
     // Hub PIDF tuner coefficients are incompatible. Zeros leave the motor off.
-    public static double VELOCITY_P = 0.015;//original 0.004
+    public static double VELOCITY_P = 0.012; //original 0.004
     public static double VELOCITY_I = 0;
     public static double VELOCITY_D = 0.0002;
     // Feedforward adds VELOCITY_F * target ticks/s to the PID power. Start near
@@ -42,7 +43,7 @@ public final class Shooter extends SubsystemBase {
     // isAtSpeed() passes when the measured speed is within this many ticks/s of the target.
     public static double OPEN_GATE_TOLERANCE = 200;
     public static double PRESHOOTER_POWER = 1.0; // Signed open-loop power, tunable in Panels.
-    public static double PRESHOOTER_SLOW_POWER = 0.5;
+    public static double PRESHOOTER_SLOW_POWER = 0.7;
     private final DcMotorEx shooterLeft;
     private final DcMotorEx shooterRight;
     private final DcMotor preShooter;
@@ -102,10 +103,18 @@ public final class Shooter extends SubsystemBase {
     }
 
     public void shoot(double velocity) {
+        shoot(velocity, USE_VELOCITY);
+    }
+
+    public void runAtFixedShootVelocity() {
+        shoot(SHOOT_VELOCITY, true);
+    }
+
+    private void shoot(double velocity, boolean velocityMode) {
         if (!isAvailable()) {
             return;
         }
-        updateControlMode();
+        updateControlMode(velocityMode);
         flywheelRequested = true;
         if (usingVelocity) {
             setVelocity(velocity);
@@ -152,7 +161,7 @@ public final class Shooter extends SubsystemBase {
         preShooter.setPower(-0.5);
     }
     private void setVelocity(double velocity) {
-        if (velocity == 0.0) {
+        if (!Double.isFinite(velocity) || velocity <= 0.0) {
             stop();
             return;
         }
@@ -252,13 +261,13 @@ public final class Shooter extends SubsystemBase {
         return Math.abs(left) >= Math.abs(right) ? left : right;
     }
 
-    private void updateControlMode() {
-        if (usingVelocity == USE_VELOCITY && usingPidf == USE_PIDF) {
+    private void updateControlMode(boolean velocityMode) {
+        if (usingVelocity == velocityMode && usingPidf == USE_PIDF) {
             return;
         }
         // Stop in the old mode before switching, including live Panels changes.
         stopFlywheel();
-        usingVelocity = USE_VELOCITY;
+        usingVelocity = velocityMode;
         usingPidf = USE_PIDF;
         shooterLeft.setMode(flywheelRunMode());
         shooterRight.setMode(flywheelRunMode());

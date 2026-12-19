@@ -14,7 +14,7 @@ import java.util.TreeMap;
 public final class ShotSpeedCalibration {
     public static volatile boolean ENABLED = false;
     // Enter measured distanceIn:ticksPerSecond pairs separated by commas.
-    public static volatile String POINTS = "";
+    public static volatile String POINTS = "43.1: 1450,";
 
     private static String parsedPoints;
     private static NavigableMap<Double, Double> speeds = new TreeMap<>();

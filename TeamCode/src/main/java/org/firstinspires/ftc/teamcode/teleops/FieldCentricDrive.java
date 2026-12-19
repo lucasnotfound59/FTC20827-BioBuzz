@@ -41,6 +41,6 @@ public final class FieldCentricDrive extends PedroDriveTeleOp {
     protected String stickFrameHint() {
         return (robotCentric ? "ROBOT: forward follows the robot."
                 : "FIELD: forward away from drivers (+x RED, -x BLUE).")
-                + " D-pad right: toggle drive frame and cancel the current path.";
+                + " P2 D-pad up: toggle drive frame and cancel the current path.";
     }
 }

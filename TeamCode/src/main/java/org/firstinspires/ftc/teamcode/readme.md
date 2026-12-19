@@ -53,8 +53,8 @@ All TeleOp controls use gamepad 1.
 | A (press) | Lower or raise Flower (splitter) |
 | B (press) | Pedro drives to shoot1 |
 | X (press) | Pedro drives to shoot2 |
-| D-pad left (press) | Toggle between turret auto-aim and front lock |
-| D-pad right (press) | Switch between field-centric and robot-centric driving in the Field-Centric OpMode and cancel the current path |
+| Gamepad 2 D-pad down (press) | Toggle between turret auto-aim and manual mode |
+| Gamepad 2 D-pad up (press) | Switch between field-centric and robot-centric driving in the Field-Centric OpMode and cancel the current path |
 
 Holding RT takes priority over intake and outtake. Once the flywheel reaches the gate-opening speed, the gate opens and the intake feeds balls. If the speed drops below the threshold, the gate closes and feeding pauses until the flywheel recovers. Releasing RT closes the gate, stops the preshooter, and returns intake control to LB and LT. Keep holding RB to keep the flywheel spinning. If LB and LT are both held, LB takes priority.
 
@@ -64,7 +64,7 @@ The shooter is optional hardware: with `shooter` / `shooterRight` / `preShooter`
 
 ## Field-Centric and Robot-Centric TeleOps
 
-The turret servo stays released during INIT. From START, AUTO and TeleOp continuously track the alliance CELL using the live odometry pose. In TeleOp, each D-pad left press toggles between tracking and holding the turret at the robot front. RB and RT control shooting independently of turret mode. With the 1:1 gear ratio, servo position 0.5 is the default front center and the default aim range is -180° to +180°. Both endpoints point rearward. AUTO releases the turret when its end guard trips, and both OpModes release it at STOP.
+The turret servo stays released during INIT. From START, AUTO and TeleOp continuously track the alliance CELL using the live odometry pose. In TeleOp, Gamepad 2 D-pad down toggles between auto-aim and manual turret mode. RB and RT control shooting independently of turret mode. With the 1:1 gear ratio, servo position 0.5 is the default front center and the default aim range is -180° to +180°. Both endpoints point rearward. AUTO releases the turret when its end guard trips, and both OpModes release it at STOP.
 
 Use `Aim bearing (deg)` and `Turret angle command (deg)` to compare the target and commanded angles. Both use the robot front as zero, so 180° and -180° both mean straight back. If the turret turns the wrong way, flip `Turret.REVERSED` and re-INIT. To adjust `Turret.DEGREES_PER_SERVO_RANGE` in Panels, multiply the current value by the commanded deflection from the front divided by the measured deflection from the front. If the aim is off by a roughly constant angle, align the gears with the robot front at servo position 0.5 or adjust `Turret.CENTER_POSITION` (0.45–0.55). If the bearing itself looks wrong, check the `Aim target (in)` CELL coordinates in `Points` against the real field.
 
@@ -72,7 +72,7 @@ Use `Aim bearing (deg)` and `Turret angle command (deg)` to compare the target a
 
 Both run on `PedroDriveTeleOp`: one Pedro follower for manual drive, the B/X paths and the OctoQuad odometry, so the pose, the B/X shooting points, and the AUTO handoff work the same in both, and their settings live in Panels under `PedroDriveTeleOp`. Field-Centric drives relative to the field (below); Robot-Centric drives relative to the robot's facing.
 
-Manual driving and paths use the same field pose as AUTO: inches, with heading in radians and counterclockwise-positive. In Field-Centric, stick-forward moves away from the alliance drivers (+x RED, -x BLUE). The alliance comes from AUTO handoff when used, or from START_ON_BLUE and the INIT alliance selection. The Field-Centric OpMode starts in field-centric mode. D-pad right switches between the two modes; Robot-Centric always follows the robot's facing. Pedro manual inputs are forward-positive, left-positive and CCW-positive; the gamepad adapter converts strafe and turn signs explicitly.
+Manual driving and paths use the same field pose as AUTO: inches, with heading in radians and counterclockwise-positive. In Field-Centric, stick-forward moves away from the alliance drivers (+x RED, -x BLUE). The alliance comes from AUTO handoff when used, or from START_ON_BLUE and the INIT alliance selection. The Field-Centric OpMode starts in field-centric mode. Gamepad 2 D-pad up switches between the two modes; Robot-Centric always follows the robot's facing. Pedro manual inputs are forward-positive, left-positive and CCW-positive; the gamepad adapter converts strafe and turn signs explicitly.
 
 Handoff: when an AUTO ended less than 30 s ago, INIT starts from the odometry pose where that AUTO ended, with its alliance (`USE_AUTO_HANDOFF`). The Driver Station shows that pose during INIT. Re-INITing the TeleOp picks it up again. Otherwise, set `START_X_IN`, `START_Y_IN`, `START_HEADING_DEG`, and `START_ON_BLUE` before INIT. During standalone INIT, X selects BLUE and B selects RED; these presses do not launch paths. Keep the robot still during INIT while Pedro initializes the OctoQuad.
 

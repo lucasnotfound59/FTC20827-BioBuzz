@@ -103,26 +103,28 @@ public final class Points {
         }
 
         // ---------- Waypoints ----------
-        public static Point START = new Point(75, 11.4, 90);
+        public static Point START = new Point(57.2, 5.7, 90);
+        /** Known placement for resetting TeleOp localization with A. */
+        public static Point RESET = new Point(6.49606, 10.15748, 0.0);
         /** RED counterpart of the delayed BLUE parking start. */
-        public static Point START_OUTSIDE_END_ZONE = new Point(64.4134, 134.2953, 270);
+        public static Point START_OUTSIDE_END_ZONE = new Point(6.496, 131.9, 0);
         /** Starting location for the Least routine. */
-        public static Point START_2 = new Point(-24, 91, 270);
+        public static Point START_2 = new Point(60.7, 134.8, 270);
         // Shooting headings put the front-facing turret toward the HIVE.
-        public static Point SHOOT_1 = new Point(54.2913, 22.4016, 90);
-        public static Point FLOWER_PREP_1 = new Point(18.779, 50.51, 180);
-        public static Point FLOWER_1 = new Point(9.527, 50.47, 180);
+        public static Point SHOOT_1 = new Point(59.8, 13.0, 90);
+        public static Point FLOWER_PREP_1 = new Point(27, 49, 180);
+        public static Point FLOWER_1 = new Point(19.5, 49, 180);
         // Both CELLS are in the -y direction from here. At heading 270 the front faces them.
-        public static Point SHOOT_2 = new Point(58.0315, 121.65, 270);
-        public static Point FLOWER_PREP_2 = new Point(47.48, 121, 90);
-        public static Point FLOWER_2 = new Point(47.48, 129.84, 90);
+        public static Point SHOOT_2 = new Point(59.4, 127.5, 270);
+        public static Point FLOWER_PREP_2 = new Point(52, 100.66, 90);
+        public static Point FLOWER_2 = new Point(52, 120.5, 90);
         public static Point SHOOT_2_RETURN = new Point(61.8937, 127.3268, 270);
-        public static Point GARDEN_PREP = new Point(33.0748, 9.2559, 180);
-        public static Point GARDEN = new Point(10.9488, 9.7283, 180);
+        public static Point GARDEN_PREP = new Point(40.8, 7.2, 180);
+        public static Point GARDEN = new Point(12, 8.95, 180);
         public static Point SHOOT_1_RETURN = new Point(61.6181, 17.248, 90);
-        public static Point STOP_1 = new Point(9.5315, 105.1614, 0);
+        public static Point STOP_1 = new Point(12.12, 95.6, 0);
         /** Parking location inside the RED LOADING ZONE. */
-        public static Point STOP_2 = new Point(-20, 90, 0);
+        public static Point STOP_2 = new Point(14.4, 100.94, 0);
 
         // Estimated opening centers with the corresponding CELL up. Heading is unused.
         // FIRST manual Fig. 9-10 puts the HIVE centerlines 25.5 inches apart.
@@ -139,7 +141,7 @@ public final class Points {
         // Moved left from (24.05, 117.34) so the robot's corner clears the HIVE by ~5 in.
         public static Point FLOWER_1_TO_SHOOT_2_CTRL_B = new Point(9.0, 117.0, 0);
         /** flower2 → shoot2Return. */
-        public static Point FLOWER_2_TO_SHOOT_2_CTRL = new Point(48.23847961425781, 107.75913565499441, 0);
+        public static Point FLOWER_2_TO_SHOOT_2_CTRL = new Point(48.23847961425781, 100.75913565499441, 0);
         /** shoot1 → gardenPrep, from RedCooperationDown.pp.json. */
         public static Point SHOOT_1_TO_GARDEN_PREP_CTRL = new Point(55.464719330997355, 24.795270819566625, 0);
         /** shoot2Return → gardenPrep. */
@@ -159,6 +161,7 @@ public final class Points {
         }
 
         public static final PoseSource START = blue(() -> Red.START);
+        public static final PoseSource RESET = blue(() -> Red.RESET);
         public static final PoseSource START_OUTSIDE_END_ZONE = blue(() -> Red.START_OUTSIDE_END_ZONE);
         public static final PoseSource START_2 = blue(() -> Red.START_2);
         public static final PoseSource SHOOT_1 = blue(() -> Red.SHOOT_1);
