@@ -22,6 +22,20 @@ import org.jetbrains.annotations.NotNull;
 public final class Shooter extends SubsystemBase {
     // Shared velocity in encoder ticks per second; tune in Panels.
     public static double SHOOT_VELOCITY = 1470;
+    // Linear interpolation from robot-to-field-centre distance (inches) to flywheel ticks/s:
+    // the farther from the field centre (70.75, 70.75), the higher the target. Own-half
+    // positions span 0 in at the midline to ~100 in at the far corners.
+    // Starting curve only: calibrate both ends on the robot.
+    public static boolean USE_DISTANCE_VELOCITY = true;
+    public static double NEAR_DISTANCE_IN = 15.0;
+    public static double NEAR_SHOOT_VELOCITY = 1380.0;
+    public static double FAR_DISTANCE_IN = 75.0;
+    public static double FAR_SHOOT_VELOCITY = 1520.0;
+    public static double MIN_SHOOT_VELOCITY = 1380.0;
+    public static double MAX_SHOOT_VELOCITY = 1520.0;
+    // Target changes within this many ticks/s update the setpoint without resetting PID state,
+    // so odometry noise while tracking distance does not wipe out the derivative term.
+    public static double VELOCITY_RESET_THRESHOLD = 5.0;
     // True uses the custom PID below; false uses the Hub's existing velocity controller.
     public static boolean USE_PID = true;
     // Custom PID gains produce motor power from ticks/s error. Tune in Panels;
@@ -125,16 +139,36 @@ public final class Shooter extends SubsystemBase {
         }
         preShooter.setPower(-0.5);
     }
+
+    /**
+     * Maps robot-to-field-centre distance (inches) to flywheel ticks/s with clamped linear
+     * interpolation. Non-finite distances or an invalid Panels range fall back to {@link #SHOOT_VELOCITY}.
+     */
+    public double velocityForDistance(double distanceIn) {
+        if (!USE_DISTANCE_VELOCITY || !Double.isFinite(distanceIn)
+                || !Double.isFinite(NEAR_DISTANCE_IN) || !Double.isFinite(FAR_DISTANCE_IN)
+                || FAR_DISTANCE_IN <= NEAR_DISTANCE_IN) {
+            return SHOOT_VELOCITY;
+        }
+        double ratio = Math.max(0.0, Math.min(1.0,
+                (distanceIn - NEAR_DISTANCE_IN) / (FAR_DISTANCE_IN - NEAR_DISTANCE_IN)));
+        double velocity = NEAR_SHOOT_VELOCITY + ratio * (FAR_SHOOT_VELOCITY - NEAR_SHOOT_VELOCITY);
+        if (!Double.isFinite(velocity)) {
+            return SHOOT_VELOCITY;
+        }
+        return Math.max(MIN_SHOOT_VELOCITY, Math.min(MAX_SHOOT_VELOCITY, velocity));
+    }
+
     public void setVelocity(double velocity) {
-        if (!isAvailable()) {
+        if (!isAvailable() || !Double.isFinite(velocity)) {
             return;
         }
         updateControlMode();
-        if (velocity == 0.0) {
+        if (velocity <= 0.0) {
             stop();
             return;
         }
-        if (velocity != commandedVelocity) {
+        if (Math.abs(velocity - commandedVelocity) > VELOCITY_RESET_THRESHOLD) {
             resetController();
         }
         commandedVelocity = velocity;

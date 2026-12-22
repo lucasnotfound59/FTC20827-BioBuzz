@@ -47,8 +47,10 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 public final class Turret extends SubsystemBase {
     // ---------- 自瞄用的几何常量 ----------
 
-    // 舵机在 CENTER_POSITION 时，云台相对车头朝向 0°（正车头）。
-    private static final double CENTER_ANGLE_DEGREES = 0.0;
+    // 舵机在 CENTER_POSITION（0.5）时，云台在 turret 角度空间中的朝向（0° = 正车头，逆时针为正）。
+    // 当前舵机/齿轮相对设计状态反装了 180°：舵机中位对应车尾 180°，正车头落在行程两端 0.0/1.0。
+    // 这个常量就是对“中位朝向”的建模；若日后把舵机盘重装回正（中位 = 车头），把这里改回 0.0。
+    private static final double CENTER_ANGLE_DEGREES = 180.0;
     // 直连齿轮比 1:1。
     private static final double SERVO_TO_TURRET_RATIO = 1.0;
     // 舵机在 PWM 500~2500 µs 之间转过的角度（Servo 模式，配合 Axon 编程器的设置）。
@@ -69,6 +71,13 @@ public final class Turret extends SubsystemBase {
     // 0.002 ≈ 云台 0.72°（按 360° 量程）。底盘停转后若云台还在微微抖动，调大；瞄缓慢移动
     // 的目标跟不上时调小。两个方向对称，不影响大角度跟踪（顺时针、逆时针都转得到）。
     public static double MIN_POSITION_STEP = 0.002;
+    // 跨接缝死区：0.0 和 1.0 是同一物理方向（当前安装下就是正车头）。目标在正车头附近时，
+    // 里程计噪声会让指令在接缝两侧（如 0.001 与 0.999）之间跳，若照常下发，舵机会绕远路
+    // 甩一整圈——看起来就是“乱转/随机”。只有“跨越接缝”的指令移动需要超过这个死区才下发，
+    // 噪声被忽略，真正大幅越过车头时才转（那一次远路不可避免，是反装安装的固有代价）。
+    // 0.02 ≈ 7.2°。车头附近还抖就调大；车头附近跟踪发粘就调小。重装舵机盘（中位=车头，
+    // CENTER_ANGLE_DEGREES 改回 0）后接缝回到车尾，本参数基本不再触发。
+    public static double SEAM_MIN_POSITION_STEP = 0.02;
 
     private final ServoImplEx turret;
     // 最近一次命令的云台角度（不是测量值）。第一次命令之前是 NaN。
@@ -91,9 +100,9 @@ public final class Turret extends SubsystemBase {
 
     // ==================== 自瞄 ====================
 
-    /** 将云台转到车头（舵机 CENTER_POSITION），也用于物理对中校准。 */
+    /** 将云台转到正车头。turret 角度空间的 0° 恒为正车头，与安装零位无关。 */
     public void lockTurret() {
-        setAngleDegrees(CENTER_ANGLE_DEGREES);
+        setAngleDegrees(0.0);
     }
 
     /**
@@ -140,9 +149,15 @@ public final class Turret extends SubsystemBase {
         }
         double newPosition = Range.clip(centerPosition + offsetDegrees / degreesPerServoRange, 0.0, 1.0);
 
-        // Ignore small changes caused by odometry noise.
-        if (Double.isFinite(commandedPosition)
-                && Math.abs(newPosition - commandedPosition) < MIN_POSITION_STEP) {
+        // Ignore small changes caused by odometry noise. Servo position is circular (0.0 and 1.0
+        // are the same direction), so measure the shortest circular distance; a move that crosses
+        // the seam must clear the wider SEAM_MIN_POSITION_STEP or noise near the seam (the robot
+        // front with the current 180° mount) would whip the servo the long way around.
+        double linearDelta = Math.abs(newPosition - commandedPosition);
+        double circularDelta = Math.min(linearDelta, 1.0 - linearDelta);
+        boolean crossesSeam = circularDelta < linearDelta;
+        double minStep = crossesSeam ? SEAM_MIN_POSITION_STEP : MIN_POSITION_STEP;
+        if (Double.isFinite(commandedPosition) && circularDelta < minStep) {
             return;
         }
         moveServo(newPosition);

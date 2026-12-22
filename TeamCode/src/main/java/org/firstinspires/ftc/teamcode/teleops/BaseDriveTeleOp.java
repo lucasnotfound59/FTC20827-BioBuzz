@@ -59,6 +59,12 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
     public final void run() {
         beforeDriveRun();
 
+        boolean spinUpHeld = controls.isSpinUpHeld();
+        boolean fireHeld = controls.isFireHeld();
+        if (spinUpHeld || fireHeld) {
+            shooter.setVelocity(shooter.velocityForDistance(getFieldCentreDistanceIn()));
+        }
+
         // The scheduler updates the flywheel controller.
         super.run();
 
@@ -71,10 +77,7 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
         }
         splitterButtonWasHeld = splitterHeld;
 
-        boolean fireHeld = controls.isFireHeld();
-        if (controls.isSpinUpHeld() || fireHeld) {
-            shooter.shoot();
-        } else {
+        if (!spinUpHeld && !fireHeld) {
             shooter.stopFlywheel();
         }
         updateTurret(turret);
@@ -102,6 +105,7 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
 
         addDriveTelemetry();
         telemetry.addData("Shooter", shooter.isAvailable() ? "ready" : "no hardware - shooting disabled");
+        telemetry.addData("Shooter Distance Mode", Shooter.USE_DISTANCE_VELOCITY ? "on" : "off");
         telemetry.addData("Shooter Left Power Actual", shooter.getLeftPower());
         telemetry.addData("Shooter Right Power Actual", shooter.getRightPower());
         telemetry.addData("Shooter Velocity Command", shooter.getCommandedVelocity());
@@ -125,6 +129,11 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
 
     /** Updates the turret every TeleOp loop in the selected mode. */
     protected abstract void updateTurret(Turret turret);
+
+    /** Robot-to-field-centre distance in inches for distance-based velocity; NaN keeps SHOOT_VELOCITY. */
+    protected double getFieldCentreDistanceIn() {
+        return Double.NaN;
+    }
 
     protected abstract void stopDrive();
 

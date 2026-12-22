@@ -33,6 +33,13 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
     // Turn on in Panels to show the raw gamepad stick axes (controller axis debugging only).
     public static boolean SHOW_RAW_STICKS = false;
 
+    // Field heading (degrees, CCW from field +x) that stick-forward drives along in Field-Centric.
+    // Both alliances' drivers stand on the same wall, so this is one shared direction, not
+    // per-alliance: +90 = +y, away from the audience into the field. If your stations are on
+    // the far wall, set -90; if reversed left/right, flip 90 <-> -90 or check the localizer.
+    // Used identically with and without AUTO handoff; tune in Panels, copy back here to keep.
+    public static double DRIVER_FORWARD_HEADING_DEG = 90.0;
+
     protected Follower follower;
     private GamepadConfig controls;
     private Alliance alliance;
@@ -56,14 +63,19 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
     /** One line for the INIT screen on what stick-forward means in this TeleOp. */
     protected abstract String stickFrameHint();
 
+    /** Live drive-frame state for telemetry; empty when the mode has no toggle (Robot-Centric). */
+    protected String driveFrameState() {
+        return "";
+    }
+
     /** Returns true when manual drive should take over immediately after a mode change. */
     protected boolean updateDriveMode(GamepadConfig controls) {
         return false;
     }
 
-    /** AUTO uses the alliance driver frame; standalone driving uses heading zero as forward. */
+    /** Field-centric reference: robot heading relative to the shared driver-forward direction. */
     protected final double headingFromDriverForward() {
-        return follower.pose().heading() - (usingHandoff ? alliance.driverForwardHeading() : 0.0);
+        return follower.pose().heading() - Math.toRadians(DRIVER_FORWARD_HEADING_DEG);
     }
 
     protected final boolean isUsingAutoHandoff() {
@@ -173,6 +185,15 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
         // No pose yet: keep the last command.
     }
 
+    @Override
+    protected double getFieldCentreDistanceIn() {
+        Pose robotPose = follower.pose();
+        if (robotPose == null) {
+            return Double.NaN;
+        }
+        return Alliance.distanceFromFieldCentre(robotPose);
+    }
+
     private Pose shootingTarget(boolean first) {
         if (alliance == Alliance.BLUE) {
             return (first ? Points.Blue.SHOOT_1 : Points.Blue.SHOOT_2).toPose();
@@ -205,6 +226,13 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
         Pose pose = follower.pose();
         telemetry.addData("Pedro", follower.mode());
         telemetry.addData("Drive frame", stickFrameHint());
+        // Subclasses with a live drive-frame toggle (Field-Centric) report the current frame,
+        // the raw toggle button and a toggle counter, so a spontaneous mode flip can be
+        // traced to either a real button edge or a perception/odometry issue.
+        String frameState = driveFrameState();
+        if (!frameState.isEmpty()) {
+            telemetry.addData("Drive frame live", frameState);
+        }
         // Raw stick axes only when SHOW_RAW_STICKS is switched on in Panels, so these
         // diagnostic lines do not crowd the match screen. Up on the left stick must read
         // about y=-1 and left about x=-1; +1 means the controller axes are flipped, not the robot.

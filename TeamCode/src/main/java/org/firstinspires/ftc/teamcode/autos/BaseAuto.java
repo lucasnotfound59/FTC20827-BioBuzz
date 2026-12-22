@@ -164,6 +164,11 @@ public abstract class BaseAuto extends CommandOpMode {
         if (!endGuardTripped && aimPose != null) {
             aimTarget = aimSelector.select(alliance, aimPose.y());
             turret.aimAt(aimPose, aimTarget);
+            // Routines may spin up before driving to the shooting point; track the distance
+            // on the way so the flywheel is already at the right speed when the gate opens.
+            if (shooter.getCommandedVelocity() > 0.0) {
+                shooter.setVelocity(shooter.velocityForDistance(currentCentreDistanceIn()));
+            }
         }
 
         telemetry.addData("Alliance", alliance);
@@ -182,6 +187,7 @@ public abstract class BaseAuto extends CommandOpMode {
         if (aimTarget != null) {
             telemetry.addData("Aim target (in)", String.format(Locale.US,
                     "(%.1f, %.1f)", aimTarget.x(), aimTarget.y()));
+            telemetry.addData("Distance to field centre (in)", "%.1f", currentCentreDistanceIn());
         }
         telemetry.addData("Intake", intake.isAvailable() ? "ready" : "no hardware - intake disabled");
         telemetry.addData("Intake Power Command", intake.getCommandedPower());
@@ -371,7 +377,17 @@ public abstract class BaseAuto extends CommandOpMode {
     }
 
     protected final Command spinUp() {
-        return new InstantCommand(shooter::shoot, shooter);
+        return new InstantCommand(
+                () -> shooter.setVelocity(shooter.velocityForDistance(currentCentreDistanceIn())),
+                shooter);
+    }
+
+    private double currentCentreDistanceIn() {
+        Pose robotPose = follower.getPose();
+        if (robotPose == null) {
+            return Double.NaN;
+        }
+        return Alliance.distanceFromFieldCentre(robotPose);
     }
 
     protected final Command deploySplitter() {
