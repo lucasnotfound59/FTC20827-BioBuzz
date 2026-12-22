@@ -30,6 +30,13 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Locate Android command-line tools
+        run: |
+          tools=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort -V | tail -1)
+          test -x "$tools"
+          dirname "$tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+
       - name: Install Android build tools
         run: sdkmanager "platforms;android-30" "build-tools;35.0.0"
 
