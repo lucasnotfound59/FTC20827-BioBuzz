@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Run only on an ephemeral GitHub-hosted Linux runner, never on a robot.
 set -euo pipefail
-[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_OS:-} == Linux ]]
+if [[ ${GITHUB_ACTIONS:-} != true || ${RUNNER_OS:-} != Linux ]]; then
+  echo "This check requires a Linux GitHub Actions runner" >&2
+  exit 1
+fi
 
 apk=TeamCode/build/outputs/apk/debug/TeamCode-debug.apk
 test -s "$apk"
@@ -9,7 +12,13 @@ test -s "$apk"
 # The FTC APK contains ARM libraries. This Android 11 image supports ARM translation.
 image='system-images;android-30;google_apis;x86_64'
 sdkmanager "emulator" "$image"
-echo no | avdmanager create avd --name ftc --package "$image"
+# Keep avdmanager and the emulator on the same AVD directory across runner images.
+export ANDROID_USER_HOME="$HOME/.android"
+export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+mkdir -p "$ANDROID_AVD_HOME"
+avdmanager create avd --name ftc --package "$image" --device pixel_2 <<< no
+"$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx ftc
 sudo chown "$(id -u)" /dev/kvm
 "$ANDROID_HOME/emulator/emulator" -avd ftc -port 5554 -no-window -no-audio \
   -no-snapshot -no-boot-anim -gpu swiftshader_indirect -accel on > "$RUNNER_TEMP/emulator.log" 2>&1 &
@@ -17,11 +26,17 @@ emulator_pid=$!
 export ANDROID_SERIAL=emulator-5554
 
 cleanup() {
-  if (( $? != 0 )); then
+  local status=$?
+  if (( status != 0 )); then
     tail -100 "$RUNNER_TEMP/emulator.log"
-    timeout 10 adb logcat -d -b crash
+    if kill -0 "$emulator_pid" 2>/dev/null; then
+      timeout 10 adb logcat -d -b crash || echo "Crash log unavailable" >&2
+    fi
   fi
-  kill "$emulator_pid"
+  if kill -0 "$emulator_pid" 2>/dev/null; then
+    kill "$emulator_pid"
+  fi
+  exit "$status"
 }
 trap cleanup EXIT
 
@@ -42,8 +57,10 @@ for attempt in {1..30}; do
   if controller_resumed; then
     pid=$(adb shell pidof "$package")
     sleep 10
-    [[ -n "$pid" && $(adb shell pidof "$package") == "$pid" ]]
-    controller_resumed
+    if [[ -z "$pid" || $(adb shell pidof "$package") != "$pid" ]] || ! controller_resumed; then
+      echo "Robot Controller stopped, restarted or left the foreground" >&2
+      exit 1
+    fi
     exit 0
   fi
   sleep 2
