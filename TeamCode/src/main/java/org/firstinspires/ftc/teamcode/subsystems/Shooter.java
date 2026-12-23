@@ -28,14 +28,15 @@ public final class Shooter extends SubsystemBase {
     // Linear interpolation from robot-to-field-centre distance (inches) to flywheel ticks/s:
     // the farther from the field centre (70.75, 70.75), the higher the target. Own-half
     // positions span 0 in at the midline to ~100 in at the far corners.
-    // Starting curve only: calibrate both ends on the robot.
     public static boolean USE_DISTANCE_VELOCITY = true;
     public static double NEAR_DISTANCE_IN = 15.0;
     public static double NEAR_SHOOT_VELOCITY = 1380.0;
-    public static double FAR_DISTANCE_IN = 75.0;
-    public static double FAR_SHOOT_VELOCITY = 1520.0;
-    public static double MIN_SHOOT_VELOCITY = 1380.0;
-    public static double MAX_SHOOT_VELOCITY = 1520.0;
+    // SHOOT_1 sits ~58.8 in from the field centre: put the far calibration point there at
+    // the measured 1490 ticks/s; farther positions hold 1490 (the ratio clamps at 1).
+    public static double FAR_DISTANCE_IN = 58.8;
+    public static double FAR_SHOOT_VELOCITY = 1490.0;
+    public static double MIN_SHOOT_VELOCITY = 1300.0;
+    public static double MAX_SHOOT_VELOCITY = 1600.0;
     // Target changes within this many ticks/s update the setpoint without resetting PID state,
     // so odometry noise while tracking distance does not wipe out the derivative term.
     public static double VELOCITY_RESET_THRESHOLD = 5.0;
