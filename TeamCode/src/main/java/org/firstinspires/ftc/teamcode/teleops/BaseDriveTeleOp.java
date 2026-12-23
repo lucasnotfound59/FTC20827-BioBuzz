@@ -11,6 +11,7 @@ import org.firstinspires.ftc.teamcode.subsystems.Gate;
 import org.firstinspires.ftc.teamcode.subsystems.Intake;
 import org.firstinspires.ftc.teamcode.subsystems.Shooter;
 import org.firstinspires.ftc.teamcode.subsystems.Turret;
+import org.firstinspires.ftc.teamcode.utils.ShotSpeedCalibration;
 
 /** Shared hardware, controls, and lifecycle for drive TeleOps. */
 public abstract class BaseDriveTeleOp extends CommandOpMode {
@@ -72,7 +73,7 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
         if (shooterAlwaysOn) {
             shooter.runAtFixedShootVelocity();
         } else if (spinUpHeld || fireHeld) {
-            shooter.setVelocity(shooter.velocityForDistance(getFieldCentreDistanceIn()));
+            shooter.setVelocity(ShotSpeedCalibration.targetVelocity(getCellDistanceIn()));
         }
 
         // The scheduler updates the flywheel controller.
@@ -102,12 +103,16 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
             shooter.runPreshooter();
         } else {
             gate.close();
-            if (!fireHeld && controls.isIntakeHeld()) {
-                intake.runIntake();
-                shooter.preshooterForIntake();
-            } else if (!fireHeld && controls.isOuttakeHeld()) {
+            if (!fireHeld && controls.isOuttakeHeld()) {
                 intake.runOuttake();
                 shooter.preshooterForOuttake();
+            } else if (spinUpHeld) {
+                // RB spin-up: keep balls held in the robot until RT fires.
+                intake.runIntakeSlow();
+                shooter.runPreshooterSlow();
+            } else if (!fireHeld && controls.isIntakeHeld()) {
+                intake.runIntake();
+                shooter.preshooterForIntake();
             } else {
                 intake.stop();
                 shooter.stopPreshooter();
@@ -117,7 +122,7 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
         addDriveTelemetry();
         telemetry.addData("Shooter", shooter.isAvailable() ? "ready" : "no hardware - shooting disabled");
         telemetry.addData("Shooter activation", shooterAlwaysOn ? "Always on" : "R1 / R2");
-        telemetry.addData("Shooter Distance Mode", Shooter.USE_DISTANCE_VELOCITY ? "on" : "off");
+        telemetry.addData("Shooter Distance Mode", ShotSpeedCalibration.status(getCellDistanceIn()));
         telemetry.addData("Shooter Left Power Actual", shooter.getLeftPower());
         telemetry.addData("Shooter Right Power Actual", shooter.getRightPower());
         telemetry.addData("Shooter Velocity Command", shooter.getCommandedVelocity());
@@ -143,8 +148,8 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
     /** Updates the turret every TeleOp loop in the selected mode. */
     protected abstract void updateTurret(Turret turret);
 
-    /** Robot-to-field-centre distance in inches for distance-based velocity; NaN keeps SHOOT_VELOCITY. */
-    protected double getFieldCentreDistanceIn() {
+    /** Robot-to-aimed-CELL distance in inches for distance-based flywheel speed; NaN keeps SHOOT_VELOCITY. */
+    protected double getCellDistanceIn() {
         return Double.NaN;
     }
 

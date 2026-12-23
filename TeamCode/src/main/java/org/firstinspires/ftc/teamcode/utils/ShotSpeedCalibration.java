@@ -12,9 +12,10 @@ import java.util.TreeMap;
 /** Linear interpolation of measured CELL distance and flywheel speed. */
 @Configurable
 public final class ShotSpeedCalibration {
-    public static volatile boolean ENABLED = false;
-    // Enter measured distanceIn:ticksPerSecond pairs separated by commas.
-    public static volatile String POINTS = "43.1: 1450,";
+    public static volatile boolean ENABLED = true;
+    // Enter measured CELL-distance-in:ticksPerSecond pairs separated by commas. Points must be
+    // strictly increasing in distance; do not leave a trailing comma (it invalidates the list).
+    public static volatile String POINTS = "15: 1380, 43.1: 1450, 58.8: 1490";
 
     private static String parsedPoints;
     private static NavigableMap<Double, Double> speeds = new TreeMap<>();

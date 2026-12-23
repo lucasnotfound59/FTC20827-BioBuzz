@@ -14,6 +14,7 @@ import org.firstinspires.ftc.teamcode.subsystems.GamepadConfig;
 import org.firstinspires.ftc.teamcode.subsystems.Turret;
 import org.firstinspires.ftc.teamcode.utils.Alliance;
 import org.firstinspires.ftc.teamcode.utils.AutoHandoff;
+import org.firstinspires.ftc.teamcode.utils.ShotSpeedCalibration;
 
 import java.util.Locale;
 
@@ -40,12 +41,10 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
     public static double TURRET_TRIM_STEP_DEG = 5.0;
     public static double TURRET_TRIM_LIMIT_DEG = 70.0;
 
-    // Field heading (degrees, CCW from field +x) that stick-forward drives along in Field-Centric.
-    // Both alliances' drivers stand on the same wall, so this is one shared direction, not
-    // per-alliance: +90 = +y, away from the audience into the field. If your stations are on
-    // the far wall, set -90; if reversed left/right, flip 90 <-> -90 or check the localizer.
-    // Used identically with and without AUTO handoff; tune in Panels, copy back here to keep.
-    public static double DRIVER_FORWARD_HEADING_DEG = 90.0;
+    // Panels offset (degrees) added to the alliance's driver-forward heading. The competition
+    // direction comes from Alliance.driverForwardHeading() (RED faces +x, BLUE faces -x);
+    // change this only when a practice field's driver stations face some other way.
+    public static double DRIVER_FORWARD_OFFSET_DEG = 0.0;
 
     protected Follower follower;
     private GamepadConfig controls;
@@ -87,9 +86,14 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
         return false;
     }
 
-    /** Field-centric reference: robot heading relative to the shared driver-forward direction. */
+    /** Field heading (degrees, CCW from field +x) that stick-forward drives along in Field-Centric. */
+    protected final double driverForwardHeadingDeg() {
+        return Math.toDegrees(alliance.driverForwardHeading()) + DRIVER_FORWARD_OFFSET_DEG;
+    }
+
+    /** Field-centric reference: robot heading relative to the driver-forward direction. */
     protected final double headingFromDriverForward() {
-        return follower.pose().heading() - Math.toRadians(DRIVER_FORWARD_HEADING_DEG);
+        return follower.pose().heading() - Math.toRadians(driverForwardHeadingDeg());
     }
 
     protected final boolean isUsingAutoHandoff() {
@@ -235,12 +239,8 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
     }
 
     @Override
-    protected double getFieldCentreDistanceIn() {
-        Pose robotPose = follower.pose();
-        if (robotPose == null) {
-            return Double.NaN;
-        }
-        return Alliance.distanceFromFieldCentre(robotPose);
+    protected double getCellDistanceIn() {
+        return ShotSpeedCalibration.distanceToCell(follower.pose(), aimTarget);
     }
 
     private Pose shootingTarget(boolean first) {

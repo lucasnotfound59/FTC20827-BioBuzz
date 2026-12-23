@@ -72,10 +72,4 @@ public enum Alliance {
         int cell = Math.floorDiv(tagId - FIRST_CELL_TAG_ID, TAGS_PER_CELL);
         return cell >= 0 && cell < CELL_COUNT ? cell : -1;
     }
-
-    /** Distance in inches from a field pose to the field centre (70.75, 70.75). */
-    public static double distanceFromFieldCentre(Pose pose) {
-        double half = FIELD_SIZE / 2.0;
-        return Math.hypot(pose.x() - half, pose.y() - half);
-    }
 }

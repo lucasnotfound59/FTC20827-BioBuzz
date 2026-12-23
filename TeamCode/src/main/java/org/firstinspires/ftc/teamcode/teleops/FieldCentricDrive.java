@@ -6,9 +6,10 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import org.firstinspires.ftc.teamcode.subsystems.GamepadConfig;
 
 /**
- * Field-centric manual drive: stick-forward drives along
- * {@link PedroDriveTeleOp#DRIVER_FORWARD_HEADING_DEG}, the one field direction both alliances'
- * drivers face. Pose, B/X paths and AUTO handoff come from {@link PedroDriveTeleOp}.
+ * Field-centric manual drive: stick-forward drives along the alliance's driver-forward
+ * heading ({@link Alliance#driverForwardHeading()} plus
+ * {@link PedroDriveTeleOp#DRIVER_FORWARD_OFFSET_DEG}). Pose, B/X paths and AUTO handoff come
+ * from {@link PedroDriveTeleOp}.
  */
 @TeleOp(name = "Field-Centric")
 public final class FieldCentricDrive extends PedroDriveTeleOp {
@@ -48,7 +49,7 @@ public final class FieldCentricDrive extends PedroDriveTeleOp {
     @Override
     protected String stickFrameHint() {
         return (robotCentric ? "ROBOT: forward follows the robot."
-                : "FIELD: forward = driver-forward (" + Math.round(DRIVER_FORWARD_HEADING_DEG) + " deg).")
+                : "FIELD: forward = driver-forward (" + Math.round(driverForwardHeadingDeg()) + " deg).")
                 + " P2 D-pad up: toggle drive frame and cancel the current path.";
     }
 }

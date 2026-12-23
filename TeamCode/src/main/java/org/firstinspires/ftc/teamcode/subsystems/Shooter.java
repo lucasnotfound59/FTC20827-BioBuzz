@@ -23,41 +23,29 @@ public final class Shooter extends SubsystemBase {
     // Shared velocity in encoder ticks per second; tune in Panels.
     public static double SHOOT_VELOCITY = 1470;
     // TeleOp: keep the flywheel at SHOOT_VELOCITY for the whole match instead of RB/RT spin-up.
-    // Distance interpolation is not applied in always-on mode.
+    // Distance-based targets come from utils/ShotSpeedCalibration (CELL distance, piecewise
+    // linear over any number of measured points), not from this class.
     public static boolean TELEOP_ALWAYS_ON = false;
-    // Linear interpolation from robot-to-field-centre distance (inches) to flywheel ticks/s:
-    // the farther from the field centre (70.75, 70.75), the higher the target. Own-half
-    // positions span 0 in at the midline to ~100 in at the far corners.
-    public static boolean USE_DISTANCE_VELOCITY = true;
-    public static double NEAR_DISTANCE_IN = 15.0;
-    public static double NEAR_SHOOT_VELOCITY = 1380.0;
-    // SHOOT_1 sits ~58.8 in from the field centre: put the far calibration point there at
-    // the measured 1490 ticks/s; farther positions hold 1490 (the ratio clamps at 1).
-    public static double FAR_DISTANCE_IN = 58.8;
-    public static double FAR_SHOOT_VELOCITY = 1490.0;
-    public static double MIN_SHOOT_VELOCITY = 1300.0;
-    public static double MAX_SHOOT_VELOCITY = 1600.0;
-    // Target changes within this many ticks/s update the setpoint without resetting PID state,
-    // so odometry noise while tracking distance does not wipe out the derivative term.
     public static double VELOCITY_RESET_THRESHOLD = 5.0;
     // True uses the custom PID below; false uses the Hub's existing velocity controller.
     public static boolean USE_PID = true;
     // Custom PID gains produce motor power from ticks/s error. Tune in Panels;
     // Hub PIDF tuner coefficients are incompatible. Zeros leave the motor off.
-    public static double VELOCITY_P = 0.0043;//original 0.004
+    public static double VELOCITY_P = 0.012; //original 0.004
     public static double VELOCITY_I = 0;
     public static double VELOCITY_D = 0.0002;
     // Feedforward adds VELOCITY_F * target ticks/s to the PID power. Start near
     // 1 / (full-power ticks/s), e.g. 1 / 2800 ≈ 0.00036, then lower I.
     public static boolean USE_F = true;
-    public static double VELOCITY_F = 0.00041;//original 0.00036
+    public static double VELOCITY_F = 0.00043;//original 0.00036
     // Flag the encoders when they disagree by more than this fraction of the
     // faster reading; below the minimum speed the ratio is too noisy to judge.
     public static double ENCODER_MISMATCH_RATIO = 0.2;
     public static double ENCODER_CHECK_MIN_VELOCITY = 300;
     // isAtSpeed() passes when the measured speed is within this many ticks/s of the target.
-    public static double OPEN_GATE_TOLERANCE = 100;
+    public static double OPEN_GATE_TOLERANCE = 200;
     public static double PRESHOOTER_POWER = Intake.SHOOT_INTAKE_POWER; // Signed open-loop power, tunable in Panels.
+    public static double PRESHOOTER_SLOW_POWER = 0.7; // RB spin-up: hold balls in without full feed.
     private final DcMotorEx shooterLeft;
     private final DcMotorEx shooterRight;
     private final DcMotor preShooter;
@@ -130,6 +118,15 @@ public final class Shooter extends SubsystemBase {
         preShooter.setPower(Double.isFinite(power) ? Math.max(-1.0, Math.min(1.0, power)) : 0.0);
     }
 
+    /** RB spin-up: run the preshooter slowly so held balls cannot roll back out. */
+    public void runPreshooterSlow() {
+        if (preShooter == null) {
+            return;
+        }
+        double power = PRESHOOTER_SLOW_POWER;
+        preShooter.setPower(Double.isFinite(power) ? Math.max(-1.0, Math.min(1.0, power)) : 0.0);
+    }
+
     public void stopPreshooter() {
         if (preShooter == null) {
             return;
@@ -147,25 +144,6 @@ public final class Shooter extends SubsystemBase {
             return;
         }
         preShooter.setPower(-0.5);
-    }
-
-    /**
-     * Maps robot-to-field-centre distance (inches) to flywheel ticks/s with clamped linear
-     * interpolation. Non-finite distances or an invalid Panels range fall back to {@link #SHOOT_VELOCITY}.
-     */
-    public double velocityForDistance(double distanceIn) {
-        if (!USE_DISTANCE_VELOCITY || !Double.isFinite(distanceIn)
-                || !Double.isFinite(NEAR_DISTANCE_IN) || !Double.isFinite(FAR_DISTANCE_IN)
-                || FAR_DISTANCE_IN <= NEAR_DISTANCE_IN) {
-            return SHOOT_VELOCITY;
-        }
-        double ratio = Math.max(0.0, Math.min(1.0,
-                (distanceIn - NEAR_DISTANCE_IN) / (FAR_DISTANCE_IN - NEAR_DISTANCE_IN)));
-        double velocity = NEAR_SHOOT_VELOCITY + ratio * (FAR_SHOOT_VELOCITY - NEAR_SHOOT_VELOCITY);
-        if (!Double.isFinite(velocity)) {
-            return SHOOT_VELOCITY;
-        }
-        return Math.max(MIN_SHOOT_VELOCITY, Math.min(MAX_SHOOT_VELOCITY, velocity));
     }
 
     public void setVelocity(double velocity) {

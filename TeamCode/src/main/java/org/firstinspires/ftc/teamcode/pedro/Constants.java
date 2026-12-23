@@ -11,7 +11,6 @@ import com.pedropathing.revhub.drivetrains.MecanumConfig;
 import com.pedropathing.revhub.localizers.OctoQuadConfig;
 import com.pedropathing.revhub.localizers.OctoQuadLocalizer;
 import com.qualcomm.hardware.digitalchickenlabs.OctoQuad;
-import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
@@ -35,40 +34,41 @@ public final class Constants {
      * TeleOps already drive with. Pedro uses the same rule: positive power on every wheel
      * rolls the robot forward.
      */
-    public static MecanumConfig drivetrainConfig = new MecanumConfig(c -> {
-        c.frontLeftName.set("frontLeft");
-        c.frontRightName.set("frontRight");
-        c.backLeftName.set("backLeft");
-        c.backRightName.set("backRight");
-        c.frontLeftDirection.set(DcMotorSimple.Direction.REVERSE);
-        c.frontRightDirection.set(DcMotorSimple.Direction.REVERSE);
-        c.backLeftDirection.set(DcMotorSimple.Direction.FORWARD);
-        c.backRightDirection.set(DcMotorSimple.Direction.REVERSE);
+    public static final MecanumConfig drivetrainConfig = new MecanumConfig(c -> {
+        c.frontLeftName.set(Drive.FRONT_LEFT_NAME);
+        c.frontRightName.set(Drive.FRONT_RIGHT_NAME);
+        c.backLeftName.set(Drive.BACK_LEFT_NAME);
+        c.backRightName.set(Drive.BACK_RIGHT_NAME);
+        c.frontLeftDirection.set(Drive.FRONT_LEFT_DIRECTION);
+        c.frontRightDirection.set(Drive.FRONT_RIGHT_DIRECTION);
+        c.backLeftDirection.set(Drive.BACK_LEFT_DIRECTION);
+        c.backRightDirection.set(Drive.BACK_RIGHT_DIRECTION);
+        c.manualBrakeMode.set(true);
     });
 
     public static ForesightConfig foresightConfig = new ForesightConfig(
             c -> {
-                Controller primaryTranslationalForward = Controller.proportional(0.2875249876085976);
-                Controller secondaryTranslationalForward = Controller.proportional(0.10623280011221162);
-                Controller primaryTranslationalLateral = Controller.proportional(0.2718110009703338);
-                Controller secondaryTranslationalLateral = Controller.proportional(0.10042690193482923);
+                Controller primaryTranslationalForward = Controller.proportional(0.32505490806889575);
+                Controller secondaryTranslationalForward = Controller.proportional(0.12009910290434789);
+                Controller primaryTranslationalLateral = Controller.proportional(0.3937724421022044);
+                Controller secondaryTranslationalLateral = Controller.proportional(0.14548839556332893);
 
                 c.forwardTranslational.set(Controller.piecewise(secondaryTranslationalForward).put(2.5, primaryTranslationalForward));
                 c.strafeTranslational.set(Controller.piecewise(secondaryTranslationalLateral).put(2.5, primaryTranslationalLateral));
 
-                c.coast.set(Controller.proportionalFeedforward(0.01201257527646823));
-                c.brake.set(Controller.proportionalFeedforward(0.010210688984997995));
+                c.coast.set(Controller.proportionalFeedforward(0.013457670370829882));
+                c.brake.set(Controller.proportionalFeedforward(0.0114390198152054));
 
-                c.headingFeedback.set(Controller.proportional(7.844387452734941));
-                c.headingBrakeCoefficients.set(Vector2D.cartesian(0.04637986860816396, 0.00963965940029337));
+                c.headingFeedback.set(Controller.proportional(0.458232948102939));
+                c.headingBrakeCoefficients.set(Vector2D.cartesian(0.043390822736390576, 0.04788961138052352));
 
-                c.linearBrakeCoefficients.set(Matrix.diag(0.14913416019497458, -0.0048031995207554155));
-                c.quadraticBrakeCoefficients.set(Matrix.diag(-3.502945660725663E-4, 0.0024943772547297237));
+                c.linearBrakeCoefficients.set(Matrix.diag(0.11121351883993937, 0.09864029847276828));
+                c.quadraticBrakeCoefficients.set(Matrix.diag(0.0012060311590582342, 0.0018036369984230438));
 
-                c.maxAchievableForwardVelocity.set(82.70952020837534);
-                c.maxAchievableStrafeVelocity.set(65.16345947265674);
-                c.naturalForwardDeceleration.set(43.45445987351911);
-                c.naturalStrafeDeceleration.set(60.40587343887914);
+                c.maxAchievableForwardVelocity.set(74.21438885947428);
+                c.maxAchievableStrafeVelocity.set(39.81750419088152);
+                c.naturalForwardDeceleration.set(42.93022225589646);
+                c.naturalStrafeDeceleration.set(70.27715001639162);
             }
     );
 
@@ -83,26 +83,28 @@ public final class Constants {
                 createDrivetrain(hardwareMap),
                 new Foresight(foresightConfig));
     }
-    public static OctoQuadConfig localizerConfig = new OctoQuadConfig(c -> {
-        c.name.set("octoquad");
-        c.xPodPort.set(0);
-        c.yPodPort.set(1);
-        c.ticksPerUnit.set(505.316944406);
-        c.xPodOffset.set(-6.200787401574804);
-        c.yPodOffset.set(-3.28740157480315);
-        c.xPodDirection.set(OctoQuad.EncoderDirection.FORWARD);
-        c.yPodDirection.set(OctoQuad.EncoderDirection.REVERSE);
-        c.globalDistanceUnit.set(DistanceUnit.INCH);
-        c.offsetUnits.set(DistanceUnit.INCH);
-        c.i2cRecoveryMode.set(OctoQuad.I2cRecoveryMode.MODE_1_PERIPH_RST_ON_FRAME_ERR);
-        c.headingScalar.set(1.295227522316152);
-    });
+
     /**
      * Pedro writes these parameters to the OctoQuad's RAM on every INIT (not flash),
      * overriding whatever pod geometry the device had. The OctoQuad Tuner in Pedro AutoTune
      * (see pedro/Tuning) prints a replacement localizerConfig block;
      * TEST - OctoQuad shows which port each pod is on.
      */
+    public static OctoQuadConfig localizerConfig = new OctoQuadConfig(c -> {
+        c.name.set("octoquad");
+        c.xPodPort.set(0);
+        c.yPodPort.set(1);
+        c.ticksPerUnit.set(505.316944406);
+        c.xPodOffset.set(-4.055);
+        c.yPodOffset.set(-5.118);
+        c.xPodDirection.set(OctoQuad.EncoderDirection.FORWARD);
+        c.yPodDirection.set(OctoQuad.EncoderDirection.REVERSE);
+        c.globalDistanceUnit.set(DistanceUnit.INCH);
+        c.offsetUnits.set(DistanceUnit.INCH);
+        c.i2cRecoveryMode.set(OctoQuad.I2cRecoveryMode.MODE_1_PERIPH_RST_ON_FRAME_ERR);
+        c.headingScalar.set(1.0);
+    });
+
     /** The configured localizer on its own; also what pedro/Tuning hands to the tuners. */
     public static OctoQuadLocalizer createLocalizer(HardwareMap hardwareMap) {
         checkOctoQuad(hardwareMap);
@@ -111,7 +113,7 @@ public final class Constants {
 
     /** The configured drivetrain on its own; also what pedro/Tuning hands to the tuners. */
     public static Mecanum createDrivetrain(HardwareMap hardwareMap) {
-        return new Mecanum(hardwareMap, drivetrainConfig);
+        return new VelocityMecanum(hardwareMap, drivetrainConfig);
     }
 
     /**

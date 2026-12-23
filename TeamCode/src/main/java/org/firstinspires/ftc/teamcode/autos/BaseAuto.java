@@ -27,6 +27,7 @@ import org.firstinspires.ftc.teamcode.subsystems.Shooter;
 import org.firstinspires.ftc.teamcode.subsystems.Turret;
 import org.firstinspires.ftc.teamcode.utils.Alliance;
 import org.firstinspires.ftc.teamcode.utils.AutoHandoff;
+import org.firstinspires.ftc.teamcode.utils.ShotSpeedCalibration;
 
 import java.util.LinkedHashSet;
 import java.util.Locale;
@@ -167,7 +168,7 @@ public abstract class BaseAuto extends CommandOpMode {
             // Routines may spin up before driving to the shooting point; track the distance
             // on the way so the flywheel is already at the right speed when the gate opens.
             if (shooter.getCommandedVelocity() > 0.0) {
-                shooter.setVelocity(shooter.velocityForDistance(currentCentreDistanceIn()));
+                shooter.setVelocity(ShotSpeedCalibration.targetVelocity(currentAimDistanceIn()));
             }
         }
 
@@ -187,7 +188,7 @@ public abstract class BaseAuto extends CommandOpMode {
         if (aimTarget != null) {
             telemetry.addData("Aim target (in)", String.format(Locale.US,
                     "(%.1f, %.1f)", aimTarget.x(), aimTarget.y()));
-            telemetry.addData("Distance to field centre (in)", "%.1f", currentCentreDistanceIn());
+            telemetry.addData("Distance to CELL (in)", "%.1f", currentAimDistanceIn());
         }
         telemetry.addData("Intake", intake.isAvailable() ? "ready" : "no hardware - intake disabled");
         telemetry.addData("Intake Power Command", intake.getCommandedPower());
@@ -378,16 +379,13 @@ public abstract class BaseAuto extends CommandOpMode {
 
     protected final Command spinUp() {
         return new InstantCommand(
-                () -> shooter.setVelocity(shooter.velocityForDistance(currentCentreDistanceIn())),
+                () -> shooter.setVelocity(ShotSpeedCalibration.targetVelocity(currentAimDistanceIn())),
                 shooter);
     }
 
-    private double currentCentreDistanceIn() {
-        Pose robotPose = follower.getPose();
-        if (robotPose == null) {
-            return Double.NaN;
-        }
-        return Alliance.distanceFromFieldCentre(robotPose);
+    /** Distance in inches from the current pose to the CELL the turret is aiming at. */
+    private double currentAimDistanceIn() {
+        return ShotSpeedCalibration.distanceToCell(follower.getPose(), aimTarget);
     }
 
     protected final Command deploySplitter() {
