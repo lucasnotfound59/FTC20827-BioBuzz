@@ -5,7 +5,8 @@ import com.qualcomm.robotcore.hardware.Gamepad;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Shared TeleOp controls; reads the current gamepad 1 state on every call.
+ * Shared TeleOp controls; reads the current gamepad 1 (driver) and gamepad 2 (operator)
+ * state on every call.
  */
 public final class GamepadConfig {
     public static final double DRIVE_DEADBAND = 0.05;

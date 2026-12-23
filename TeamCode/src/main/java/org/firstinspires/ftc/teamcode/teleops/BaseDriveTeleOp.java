@@ -5,6 +5,7 @@ import com.bylazar.telemetry.PanelsTelemetry;
 import com.seattlesolvers.solverslib.command.CommandOpMode;
 import com.seattlesolvers.solverslib.command.CommandScheduler;
 
+import org.firstinspires.ftc.teamcode.subsystems.Blocker;
 import org.firstinspires.ftc.teamcode.subsystems.GamepadConfig;
 import org.firstinspires.ftc.teamcode.subsystems.Gate;
 import org.firstinspires.ftc.teamcode.subsystems.Intake;
@@ -18,6 +19,7 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
     private Intake intake;
     private Gate gate;
     private Turret turret;
+    private Blocker blocker;
     private GamepadConfig controls;
     private boolean splitterButtonWasHeld;
     private boolean splitterDeployed;
@@ -32,7 +34,8 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
         intake = new Intake(hardwareMap);
         gate = new Gate(hardwareMap);
         turret = new Turret(hardwareMap);
-        controls = new GamepadConfig(gamepad1);
+        blocker = new Blocker(hardwareMap);
+        controls = new GamepadConfig(gamepad1, gamepad2);
         splitterDeployed = false;
         initializeDrive(controls);
     }
@@ -53,6 +56,10 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
     @Override
     public final void preRun() {
         splitterButtonWasHeld = controls.isSplitterHeld();
+        blocker.deploy();
+        if (Shooter.TELEOP_ALWAYS_ON) {
+            shooter.runAtFixedShootVelocity();
+        }
     }
 
     @Override
@@ -61,12 +68,16 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
 
         boolean spinUpHeld = controls.isSpinUpHeld();
         boolean fireHeld = controls.isFireHeld();
-        if (spinUpHeld || fireHeld) {
+        boolean shooterAlwaysOn = Shooter.TELEOP_ALWAYS_ON;
+        if (shooterAlwaysOn) {
+            shooter.runAtFixedShootVelocity();
+        } else if (spinUpHeld || fireHeld) {
             shooter.setVelocity(shooter.velocityForDistance(getFieldCentreDistanceIn()));
         }
 
         // The scheduler updates the flywheel controller.
         super.run();
+        blocker.moveManually(controls.getBlockerAdjustment());
 
         boolean splitterHeld = controls.isSplitterHeld();
         if (splitterHeld && !splitterButtonWasHeld) {
@@ -77,7 +88,7 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
         }
         splitterButtonWasHeld = splitterHeld;
 
-        if (!spinUpHeld && !fireHeld) {
+        if (!shooterAlwaysOn && !spinUpHeld && !fireHeld) {
             shooter.stopFlywheel();
         }
         updateTurret(turret);
@@ -105,6 +116,7 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
 
         addDriveTelemetry();
         telemetry.addData("Shooter", shooter.isAvailable() ? "ready" : "no hardware - shooting disabled");
+        telemetry.addData("Shooter activation", shooterAlwaysOn ? "Always on" : "R1 / R2");
         telemetry.addData("Shooter Distance Mode", Shooter.USE_DISTANCE_VELOCITY ? "on" : "off");
         telemetry.addData("Shooter Left Power Actual", shooter.getLeftPower());
         telemetry.addData("Shooter Right Power Actual", shooter.getRightPower());
@@ -118,6 +130,7 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
         telemetry.addData("Intake Power Command", intake.getCommandedPower());
         telemetry.addData("Intake Power Actual", intake.getPower());
         telemetry.addData("Splitter Position Command", intake.getSplitterPosition());
+        telemetry.addData("Blocker Position Command", blocker.getCommandedPosition());
         telemetry.addData("Fire", !fireHeld ? "-"
                 : !gateOpen ? "waiting for shooter speed" : "gate open, feeding");
         telemetry.addData("Gate Position Command", gate.getPosition());

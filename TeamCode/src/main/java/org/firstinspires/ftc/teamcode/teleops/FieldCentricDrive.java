@@ -32,7 +32,7 @@ public final class FieldCentricDrive extends PedroDriveTeleOp {
     @Override
     protected String driveFrameState() {
         return (robotCentric ? "ROBOT (headless)" : "FIELD (driver-forward)")
-                + ", dpad_right=" + gamepad1.dpad_right + ", toggles=" + modeToggleCount;
+                + ", p2 dpad_up=" + gamepad2.dpad_up + ", toggles=" + modeToggleCount;
     }
 
     @Override
@@ -49,6 +49,6 @@ public final class FieldCentricDrive extends PedroDriveTeleOp {
     protected String stickFrameHint() {
         return (robotCentric ? "ROBOT: forward follows the robot."
                 : "FIELD: forward = driver-forward (" + Math.round(DRIVER_FORWARD_HEADING_DEG) + " deg).")
-                + " D-pad right: toggle drive frame and cancel the current path.";
+                + " P2 D-pad up: toggle drive frame and cancel the current path.";
     }
 }

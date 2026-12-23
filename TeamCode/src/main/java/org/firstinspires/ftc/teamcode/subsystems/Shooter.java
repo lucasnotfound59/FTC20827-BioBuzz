@@ -22,6 +22,9 @@ import org.jetbrains.annotations.NotNull;
 public final class Shooter extends SubsystemBase {
     // Shared velocity in encoder ticks per second; tune in Panels.
     public static double SHOOT_VELOCITY = 1470;
+    // TeleOp: keep the flywheel at SHOOT_VELOCITY for the whole match instead of RB/RT spin-up.
+    // Distance interpolation is not applied in always-on mode.
+    public static boolean TELEOP_ALWAYS_ON = false;
     // Linear interpolation from robot-to-field-centre distance (inches) to flywheel ticks/s:
     // the farther from the field centre (70.75, 70.75), the higher the target. Own-half
     // positions span 0 in at the midline to ~100 in at the far corners.
@@ -110,6 +113,11 @@ public final class Shooter extends SubsystemBase {
 
     public void shoot() {
         setVelocity(SHOOT_VELOCITY);
+    }
+
+    /** TeleOp always-on: spin the flywheel at the fixed SHOOT_VELOCITY. */
+    public void runAtFixedShootVelocity() {
+        shoot();
     }
 
     // Call after checking shooter speed and opening the gate for feeding.

@@ -16,11 +16,13 @@ Compiling proves the code builds. It does not prove deployment, sensor calibrati
 
 ## Hardware names
 
-Motors `frontLeft`, `frontRight`, `backLeft`, `backRight`, `shooterLeft`, `shooterRight`, `intake`; positional servos `gate` and `splitter`; OctoQuad MK2 `octoquad` (type OctoQuadFTC).
+Motors `frontLeft`, `frontRight`, `backLeft`, `backRight`, `shooterLeft`, `shooterRight`, `intake`; positional servos `gate`, `splitter` and `blocker`; OctoQuad MK2 `octoquad` (type OctoQuadFTC).
 
 The gate servo is an Axon MINI MK2. `Gate` sets its PWM range to 500–2500 µs.
 
-Configure `splitter` as a positional Servo. Set `Intake.SPLITTER_DEPLOY_POSITION` and `Intake.SPLITTER_RETRACT_POSITION` in Panels for the installed linkage. The starting values are 0.6 and 0.4. INIT and STOP command the retracted position. In TeleOp, each A press toggles between the two positions. AUTO commands deployment on approach to the FLOWER and retraction for parking.
+Configure `splitter` as a positional Servo. Set `Intake.SPLITTER_DEPLOY_POSITION` and `Intake.SPLITTER_RETRACT_POSITION` in Panels for the installed linkage. The starting values are 0.6 and 0.4. INIT and STOP command the retracted position. In TeleOp, each Y press toggles between the two positions. AUTO commands deployment on approach to the FLOWER and retraction for parking.
+
+The `blocker` servo deploys to `Blocker.DEPLOY_POSITION` at TeleOp START and the operator then moves it with gamepad 2 right stick Y (`Blocker.MANUAL_POSITION_PER_SECOND`); without gamepad 2 it stays at the deployed position.
 
 The drive motor names and directions live in one place, the constants at the top of `Drive`. `pedro/Constants` reads the same constants, so the TeleOps and the Pedro follower always agree. Positive power on every wheel must roll the robot forward. In the TeleOps, wheel commands use normalized motor power without drive motor encoders. The Pedro follower also sends power directly.
 
@@ -40,7 +42,7 @@ After tuning and verifying Pedro, use its follower for manual drive, path follow
 
 ## Controls
 
-All TeleOp controls use gamepad 1.
+Driver uses gamepad 1; the operator controls (turret, blocker, drive frame) use gamepad 2.
 
 | Input | Action |
 | --- | --- |
@@ -50,11 +52,14 @@ All TeleOp controls use gamepad 1.
 | LT (hold) | Outtake |
 | RB (hold) | Spin up the flywheel with the gate closed |
 | RT (hold) | Spin up the flywheel and open the gate to feed at speed |
-| A (press) | Lower or raise Flower (splitter) |
-| B (press) | Pedro drives to shoot1 |
-| X (press) | Pedro drives to shoot2 |
-| D-pad left (press) | Toggle between turret auto-aim and front lock |
-| D-pad right (press) | Switch between field-centric and robot-centric driving in the Field-Centric OpMode and cancel the current path |
+| Y (press) | Lower or raise Flower (splitter) |
+| A (press) | Reset localization to the alliance `Points.RESET` pose (`PedroDriveTeleOp.ENABLE_POSE_RESET`) |
+| B (press) | Pedro drives to the SHOOT_1 distance from the current CELL |
+| X (press) | Pedro drives to the SHOOT_2 distance from the current CELL |
+| Gamepad 2 D-pad down (press) | Toggle between turret auto-aim and manual mode |
+| Gamepad 2 D-pad left/right (press) | Trim the turret target ±`TURRET_TRIM_STEP_DEG` in either turret mode |
+| Gamepad 2 right stick Y | Move the blocker servo |
+| Gamepad 2 D-pad up (press) | Switch between field-centric and robot-centric driving in the Field-Centric OpMode and cancel the current path |
 
 Holding RT takes priority over intake and outtake. Once the flywheel reaches the gate-opening speed, the gate opens and the intake feeds balls. If the speed drops below the threshold, the gate closes and feeding pauses until the flywheel recovers. Releasing RT closes the gate, stops the preshooter, and returns intake control to LB and LT. Keep holding RB to keep the flywheel spinning. If LB and LT are both held, LB takes priority.
 
@@ -62,11 +67,11 @@ Configure the feeder motor as `preshooter` in the Robot Controller hardware conf
 
 The shooter is optional hardware: with `shooter` / `shooterRight` / `preShooter` disconnected (mechanism removed for maintenance or turret-only testing) the TeleOps and Autos still run. The missing parts no-op and `canOpenGate()` stays false so the gate never feeds. In AUTO every `shoot(...)` step is skipped (otherwise its wait for `canOpenGate()` would stall the routine at the first shooting point), so the paths still run; INIT shows the warning `Shooter hardware missing`. TeleOp and AUTO telemetry show `Shooter: no hardware - ...` instead of the usual `ready`.
 
-With `Shooter.USE_DISTANCE_VELOCITY = true` (the default), both TeleOp and AUTO set the flywheel target by linearly interpolating the robot's distance from the field centre (70.75, 70.75), computed from the Pedro pose via `Alliance.distanceFromFieldCentre` — the team rule is the farther from the centre, the higher the target. The curve runs from `NEAR_DISTANCE_IN` / `NEAR_SHOOT_VELOCITY` (default 15 in / 1380) to `FAR_DISTANCE_IN` / `FAR_SHOOT_VELOCITY` (default 75 in / 1520), clamped to `[MIN_SHOOT_VELOCITY, MAX_SHOOT_VELOCITY]` (all ticks/s). Own-half positions span 0 in at the midline to ~100 in at the far corners; `SHOOT_1`/`SHOOT_2` are ~51-52 in from the centre. Outside the calibrated range the nearest endpoint is used; missing/invalid poses or an invalid Panels range fall back to `SHOOT_VELOCITY`. In AUTO the target keeps tracking while the flywheel is spun up, including paths from a FLOWER to a shooting point. Target changes within `VELOCITY_RESET_THRESHOLD` (ticks/s) do not reset the PID state. Calibrate the near/far pairs on the robot in Panels (after a full install or app restart so Panels picks up new fields), and set `USE_DISTANCE_VELOCITY = false` to use fixed `SHOOT_VELOCITY`.
+With `Shooter.USE_DISTANCE_VELOCITY = true` (the default), both TeleOp and AUTO set the flywheel target by linearly interpolating the robot's distance from the field centre (70.75, 70.75), computed from the Pedro pose via `Alliance.distanceFromFieldCentre` — the team rule is the farther from the centre, the higher the target. The curve runs from `NEAR_DISTANCE_IN` / `NEAR_SHOOT_VELOCITY` (default 15 in / 1380) to `FAR_DISTANCE_IN` / `FAR_SHOOT_VELOCITY` (default 75 in / 1520), clamped to `[MIN_SHOOT_VELOCITY, MAX_SHOOT_VELOCITY]` (all ticks/s). Own-half positions span 0 in at the midline to ~100 in at the far corners; `SHOOT_1`/`SHOOT_2` are ~51-52 in from the centre. Outside the calibrated range the nearest endpoint is used; missing/invalid poses or an invalid Panels range fall back to `SHOOT_VELOCITY`. In AUTO the target keeps tracking while the flywheel is spun up, including paths from a FLOWER to a shooting point. Target changes within `VELOCITY_RESET_THRESHOLD` (ticks/s) do not reset the PID state. Calibrate the near/far pairs on the robot in Panels (after a full install or app restart so Panels picks up new fields), and set `USE_DISTANCE_VELOCITY = false` to use fixed `SHOOT_VELOCITY`. With `Shooter.TELEOP_ALWAYS_ON = true` the TeleOp flywheel instead holds the fixed `SHOOT_VELOCITY` for the whole match (no RB/RT spin-up, no distance interpolation); RT still gates feeding.
 
 ## Field-Centric and Robot-Centric TeleOps
 
-The turret servo stays released during INIT. From START, AUTO and TeleOp continuously track the alliance CELL using the live odometry pose. In TeleOp, each D-pad left press toggles between tracking and holding the turret at the robot front. RB and RT control shooting independently of turret mode. With the 1:1 gear ratio, servo position 0.5 is the default front center and the default aim range is -180° to +180°. Both endpoints point rearward. AUTO releases the turret when its end guard trips, and both OpModes release it at STOP.
+The turret servo stays released during INIT. From START, AUTO and TeleOp continuously track the alliance CELL using the live odometry pose. In TeleOp, Gamepad 2 D-pad down toggles between auto-aim and manual turret mode; the operator D-pad left/right trim (±5° per press, clamped to ±70°) shifts the aim in both modes to correct a fixed offset on the field. RB and RT control shooting independently of turret mode. With the 1:1 gear ratio, servo position 0.5 is the default front center and the default aim range is -180° to +180°. Both endpoints point rearward. AUTO releases the turret when its end guard trips, and both OpModes release it at STOP.
 
 Use `Aim bearing (deg)` and `Turret angle command (deg)` to compare the target and commanded angles. Both use the robot front as zero, so 180° and -180° both mean straight back. If the turret turns the wrong way, flip `Turret.REVERSED` and re-INIT. To adjust `Turret.DEGREES_PER_SERVO_RANGE` in Panels, multiply the current value by the commanded deflection from the front divided by the measured deflection from the front. If the aim is off by a roughly constant angle, align the gears with the robot front at servo position 0.5 or adjust `Turret.CENTER_POSITION` (0.45–0.55). If the bearing itself looks wrong, check the `Aim target (in)` CELL coordinates in `Points` against the real field.
 
@@ -76,11 +81,11 @@ The servo horn is currently mounted 180° from the designed orientation, so `Tur
 
 Both run on `PedroDriveTeleOp`: one Pedro follower for manual drive, the B/X paths and the OctoQuad odometry, so the pose, the B/X shooting points, and the AUTO handoff work the same in both, and their settings live in Panels under `PedroDriveTeleOp`. Field-Centric drives relative to the field (below); Robot-Centric drives relative to the robot's facing.
 
-Manual driving and paths use the same field pose as AUTO: inches, with heading in radians and counterclockwise-positive. In Field-Centric, stick-forward drives along `PedroDriveTeleOp.DRIVER_FORWARD_HEADING_DEG` (default 90° = +y, away from the audience-side driver wall) — one shared direction for both alliances, with or without AUTO handoff; tune it in Panels and copy the value back into source. The Field-Centric OpMode starts in field-centric mode. D-pad right switches between the two modes; Robot-Centric always follows the robot's facing. Pedro manual inputs are forward-positive, left-positive and CCW-positive; the gamepad adapter converts strafe and turn signs explicitly.
+Manual driving and paths use the same field pose as AUTO: inches, with heading in radians and counterclockwise-positive. In Field-Centric, stick-forward drives along `PedroDriveTeleOp.DRIVER_FORWARD_HEADING_DEG` (default 90° = +y, away from the audience-side driver wall) — one shared direction for both alliances, with or without AUTO handoff; tune it in Panels and copy the value back into source. The Field-Centric OpMode starts in field-centric mode. Gamepad 2 D-pad up switches between the two modes; Robot-Centric always follows the robot's facing. Pedro manual inputs are forward-positive, left-positive and CCW-positive; the gamepad adapter converts strafe and turn signs explicitly.
 
 Handoff: when an AUTO ended less than 30 s ago, INIT starts from the odometry pose where that AUTO ended, with its alliance (`USE_AUTO_HANDOFF`). The Driver Station shows that pose during INIT. Re-INITing the TeleOp picks it up again. Otherwise, set `START_X_IN`, `START_Y_IN`, `START_HEADING_DEG`, and `START_ON_BLUE` before INIT. During standalone INIT, X selects BLUE and B selects RED; these presses do not launch paths. Keep the robot still during INIT while Pedro initializes the OctoQuad.
 
-Press B for shoot1 or X for shoot2. Moving a drive stick cancels the path. One Pedro follower handles manual drive, path following, and localization; the standalone `Localizer` subsystem is not constructed in this TeleOp.
+Press B for the SHOOT_1 distance or X for the SHOOT_2 distance from the current CELL: the robot drives along its own line to the CELL until it is that many inches away (the SHOOT_1/SHOOT_2 points define the distance, not the destination). Moving a drive stick cancels the path. One Pedro follower handles manual drive, path following, and localization; the standalone `Localizer` subsystem is not constructed in this TeleOp.
 
 ## Autonomous base
 

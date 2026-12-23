@@ -5,6 +5,7 @@ import com.pedropathing.api.Paths;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.interpolator.Interpolator;
+import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.teamcode.autos.Points;
@@ -33,6 +34,12 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
     // Turn on in Panels to show the raw gamepad stick axes (controller axis debugging only).
     public static boolean SHOW_RAW_STICKS = false;
 
+    // A resets localization to the alliance's Points.RESET.
+    public static boolean ENABLE_POSE_RESET = true;
+    // Manual turret trim step and limit in degrees (operator D-pad left/right).
+    public static double TURRET_TRIM_STEP_DEG = 5.0;
+    public static double TURRET_TRIM_LIMIT_DEG = 70.0;
+
     // Field heading (degrees, CCW from field +x) that stick-forward drives along in Field-Centric.
     // Both alliances' drivers stand on the same wall, so this is one shared direction, not
     // per-alliance: +90 = +y, away from the audience into the field. If your stations are on
@@ -46,13 +53,20 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
     private boolean usingHandoff;
     private boolean shoot1WasHeld;
     private boolean shoot2WasHeld;
+    private boolean poseResetWasHeld;
     private boolean turretModeButtonWasHeld;
-    private boolean turretFrontLocked;
+    private boolean turretManual;
+    private double turretTrimDegrees;
+    private boolean turretTrimLeftWasHeld;
+    private boolean turretTrimRightWasHeld;
     private AutoHandoff handoff;
     // Picks the alliance CELL to aim at, keeping it across the midline (see Points.CellSelector).
     private final Points.CellSelector aimSelector = new Points.CellSelector();
     // CELL selected for auto-aim; null until the first valid pose.
     private Pose aimTarget;
+    // CELL a B/X distance path is shooting from; keeps the turret on it while the path runs.
+    private Pose pathCell;
+    private double cellDistance;
 
     /**
      * Sends the driver's input to the follower. forward is robot/driver-frame +x, lateral is
@@ -97,7 +111,8 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
         // instead of freezing mid-turn (path completion is position-based, the heading may
         // still be converging). Stick input still takes over immediately via driverMoving.
         follower.holdEnd.set(true);
-        turretFrontLocked = false;
+        turretManual = false;
+        turretTrimDegrees = 0.0;
     }
 
     @Override
@@ -114,7 +129,10 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
         // Selecting an alliance during INIT must not launch a shooting path at START.
         shoot1WasHeld = controls.isDriveToShoot1Held();
         shoot2WasHeld = controls.isDriveToShoot2Held();
+        poseResetWasHeld = controls.isPoseResetHeld();
         turretModeButtonWasHeld = controls.isTurretModeToggleHeld();
+        turretTrimLeftWasHeld = controls.isTurretTrimLeftHeld();
+        turretTrimRightWasHeld = controls.isTurretTrimRightHeld();
         follower.localizer.update();
         telemetry.addData("Start pose source", usingHandoff ? "AUTO handoff" : "configured");
         telemetry.addData("Alliance", alliance);
@@ -126,10 +144,12 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
         if (!usingHandoff) {
             telemetry.addLine("Turret auto-aim starts from the configured START_* pose.");
         }
-        telemetry.addLine("D-pad left: toggle turret auto-aim / front lock.");
-        telemetry.addLine("B: shoot1. X: shoot2. Move a drive stick to cancel.");
-        telemetry.addData("B shooting target", shootingTarget(true));
-        telemetry.addData("X shooting target", shootingTarget(false));
+        telemetry.addLine("P2 D-pad down: toggle turret auto-aim / manual.");
+        telemetry.addLine("P2 D-pad left/right: trim turret in either mode. Right stick Y: move blocker.");
+        telemetry.addLine("B/X: move to the SHOOT_1/SHOOT_2 distance from the current CELL.");
+        telemetry.addLine("A: reset to the alliance RESET point when ENABLE_POSE_RESET is on.");
+        telemetry.addData("B CELL distance (in)", "%.1f", shootingDistance(true));
+        telemetry.addData("X CELL distance (in)", "%.1f", shootingDistance(false));
         telemetry.addLine(stickFrameHint());
     }
 
@@ -144,13 +164,24 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
 
         boolean shoot1Held = controls.isDriveToShoot1Held();
         boolean shoot2Held = controls.isDriveToShoot2Held();
+        boolean poseResetHeld = controls.isPoseResetHeld();
+        Pose resetTarget = null;
+        if (poseResetHeld && !poseResetWasHeld && ENABLE_POSE_RESET) {
+            resetTarget = (alliance == Alliance.BLUE ? Points.Blue.RESET : Points.Red.RESET).toPose();
+        }
+        boolean resetPose = resetTarget != null && Double.isFinite(resetTarget.x())
+                && Double.isFinite(resetTarget.y()) && Double.isFinite(resetTarget.heading());
+        poseResetWasHeld = poseResetHeld;
 
-        if (!driverMoving && !driveModeChanged) {
+        if (resetPose) {
+            stopDrive();
+            follower.setPose(resetTarget);
+        } else if (!driverMoving && !driveModeChanged) {
             // Read this alliance's shared points now so Panels tuning is reflected in each new path.
             if (shoot1Held && !shoot1WasHeld) {
-                followTo(shootingTarget(true));
+                followToShootingDistance(true);
             } else if (shoot2Held && !shoot2WasHeld) {
-                followTo(shootingTarget(false));
+                followToShootingDistance(false);
             }
         }
         shoot1WasHeld = shoot1Held;
@@ -158,8 +189,8 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
 
         // FOLLOW paths and the end-of-path HOLD are left to the follower so it can settle;
         // manual power takes over on any driver input (and keeps zeroing while in MANUAL).
-        if (driveModeChanged || driverMoving
-                || (follower.mode() != Follower.Mode.FOLLOW && follower.mode() != Follower.Mode.HOLD)) {
+        if (!resetPose && (driveModeChanged || driverMoving
+                || (follower.mode() != Follower.Mode.FOLLOW && follower.mode() != Follower.Mode.HOLD))) {
             driveManually(forward, lateral, turn);
         }
         follower.update();
@@ -169,18 +200,36 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
     protected final void updateTurret(Turret turret) {
         boolean modeButtonHeld = controls.isTurretModeToggleHeld();
         if (modeButtonHeld && !turretModeButtonWasHeld) {
-            turretFrontLocked = !turretFrontLocked;
+            turretManual = !turretManual;
         }
         turretModeButtonWasHeld = modeButtonHeld;
 
-        Pose robotPose = follower.pose();
-        if (robotPose != null) {
-            aimTarget = aimSelector.select(alliance, robotPose.y());
+        boolean trimLeftHeld = controls.isTurretTrimLeftHeld();
+        boolean trimRightHeld = controls.isTurretTrimRightHeld();
+        boolean trimLeft = trimLeftHeld && !turretTrimLeftWasHeld;
+        boolean trimRight = trimRightHeld && !turretTrimRightWasHeld;
+        turretTrimLeftWasHeld = trimLeftHeld;
+        turretTrimRightWasHeld = trimRightHeld;
+        double step = TURRET_TRIM_STEP_DEG;
+        if (trimLeft != trimRight && Double.isFinite(step) && step > 0.0) {
+            double limit = Math.max(0.0, TURRET_TRIM_LIMIT_DEG);
+            turretTrimDegrees = Range.clip(turretTrimDegrees + (trimLeft ? step : -step),
+                    -limit, limit);
         }
-        if (turretFrontLocked) {
-            turret.lockTurret();
+
+        Pose robotPose = follower.pose();
+        if (follower.mode() != Follower.Mode.FOLLOW && follower.mode() != Follower.Mode.HOLD) {
+            pathCell = null;
+        }
+        if (robotPose != null) {
+            Pose selectedCell = aimSelector.select(alliance, robotPose.y());
+            aimTarget = pathCell == null ? selectedCell : pathCell;
+        }
+        cellDistance = distanceBetween(robotPose, aimTarget);
+        if (turretManual) {
+            turret.setAngleDegrees(turretTrimDegrees);
         } else if (robotPose != null) {
-            turret.aimAt(robotPose, aimTarget);
+            turret.aimAt(robotPose, aimTarget, turretTrimDegrees);
         }
         // No pose yet: keep the last command.
     }
@@ -201,10 +250,63 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
         return (first ? Points.Red.SHOOT_1 : Points.Red.SHOOT_2).toPose();
     }
 
-    private void followTo(Pose target) {
+    /** Distance from the SHOOT_1/SHOOT_2 point to the CELL it pairs with. */
+    private double shootingDistance(boolean first) {
+        Pose reference = shootingTarget(first);
+        Pose referenceCell = Points.cellTarget(alliance, reference.y() < Alliance.FIELD_SIZE / 2);
+        return distanceBetween(reference, referenceCell);
+    }
+
+    /**
+     * B/X: drive to the point on the current robot-to-CELL line that is the SHOOT_1/SHOOT_2
+     * distance from the CELL, so the pair keeps its calibrated distance wherever the robot is.
+     */
+    private void followToShootingDistance(boolean first) {
         Pose start = follower.pose();
+        if (start == null || !Double.isFinite(start.x()) || !Double.isFinite(start.y())
+                || !Double.isFinite(start.heading())) {
+            return;
+        }
+        Pose cell = aimSelector.select(alliance, start.y());
+        double distance = shootingDistance(first);
+        double currentDistance = distanceBetween(start, cell);
+        if (!Double.isFinite(distance) || distance <= 0.0 || !Double.isFinite(currentDistance)) {
+            return;
+        }
+        if (Math.abs(currentDistance - distance) <= 0.5) {
+            stopDrive();
+            return;
+        }
+
+        double x = cell.x();
+        double y = cell.y();
+        if (currentDistance > 0.0) {
+            double scale = distance / currentDistance;
+            x += (start.x() - cell.x()) * scale;
+            y += (start.y() - cell.y()) * scale;
+        }
+        if (currentDistance == 0.0 || !isOnField(x, y)) {
+            // If the radial point is outside the field, try the inward horizontal radius.
+            x = cell.x() + Math.copySign(distance, Alliance.FIELD_SIZE / 2 - cell.x());
+            y = cell.y();
+        }
+        if (!isOnField(x, y)) {
+            return;
+        }
+
+        Pose target = new Pose(x, y, start.heading());
         follower.follow(Paths.line(start, target)
-                .heading(Interpolator.linear(start.heading(), target.heading())));
+                .heading(Interpolator.linear(start.heading(), start.heading())));
+        pathCell = cell;
+    }
+
+    private static double distanceBetween(Pose a, Pose b) {
+        return a == null || b == null ? Double.NaN
+                : Math.hypot(b.x() - a.x(), b.y() - a.y());
+    }
+
+    private static boolean isOnField(double x, double y) {
+        return x >= 0.0 && x <= Alliance.FIELD_SIZE && y >= 0.0 && y <= Alliance.FIELD_SIZE;
     }
 
     private double applyDeadband(double input) {
@@ -242,7 +344,8 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
             telemetry.addData("Raw right stick x (left=-1)", gamepad1.right_stick_x);
         }
         telemetry.addData("Alliance", alliance);
-        telemetry.addData("Turret mode", turretFrontLocked ? "Front lock" : "Auto-aim");
+        telemetry.addData("Turret mode", turretManual ? "Manual" : "Auto-aim");
+        telemetry.addData("Turret trim (deg)", "%.1f", turretTrimDegrees);
         if (pose == null) {
             telemetry.addData("Distance to CELL (in)", "Unavailable");
             return;
@@ -253,14 +356,14 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
         if (aimTarget != null) {
             double dx = aimTarget.x() - pose.x();
             double dy = aimTarget.y() - pose.y();
-            telemetry.addData("Distance to CELL (in)", "%.1f", Math.hypot(dx, dy));
-            if (turretFrontLocked) {
+            telemetry.addData("Distance to CELL (in)", "%.1f", cellDistance);
+            if (turretManual) {
                 return;
             }
             // Robot-relative bearing the turret is being asked to point at; compare with the
             // physical turret and "Turret angle command (deg)" when calibrating the aim.
             double bearingDeg = AngleUnit.normalizeDegrees(
-                    Math.toDegrees(Math.atan2(dy, dx) - pose.heading()));
+                    Math.toDegrees(Math.atan2(dy, dx) - pose.heading()) + turretTrimDegrees);
             telemetry.addData("Aim target (in)", String.format(Locale.US,
                     "(%.1f, %.1f)", aimTarget.x(), aimTarget.y()));
             telemetry.addData("Aim bearing (deg)", bearingDeg);

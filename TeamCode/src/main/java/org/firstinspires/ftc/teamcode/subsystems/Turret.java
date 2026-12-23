@@ -115,6 +115,14 @@ public final class Turret extends SubsystemBase {
      * @param target    目标点（例如 HIVE 上的 cell），只用它的 x、y
      */
     public void aimAt(Pose robotPose, Pose target) {
+        aimAt(robotPose, target, 0.0);
+    }
+
+    /**
+     * 自瞄，另加一个人工微调角（度，正值向车左侧）。微调角直接加在算出的方位角上，
+     * 用于现场修正固定的瞄准偏差；超出行程的部分由 setAngleDegrees 截断。
+     */
+    public void aimAt(Pose robotPose, Pose target, double trimDegrees) {
         if (robotPose == null || target == null) {
             return;
         }
@@ -126,7 +134,7 @@ public final class Turret extends SubsystemBase {
         }
         // 目标在场地上的方向 - 车头在场地上的方向 = 目标相对车头的角度，也就是“云台角度”。
         double robotRelativeBearing = Math.atan2(dy, dx) - robotPose.heading();
-        setAngleDegrees(Math.toDegrees(robotRelativeBearing));
+        setAngleDegrees(Math.toDegrees(robotRelativeBearing) + trimDegrees);
     }
 
     /**
