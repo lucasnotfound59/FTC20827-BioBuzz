@@ -2,7 +2,7 @@ name: FTC CI
 
 on:
   pull_request:
-    types: [opened, reopened, synchronize, edited, ready_for_review]
+    types: [opened, reopened, synchronize, ready_for_review]
   push:
     branches: [master]
   workflow_dispatch:
@@ -29,19 +29,38 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
 
       - name: Locate Android command-line tools
+        id: android
         run: |
           tools=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort -V | tail -1)
           test -x "$tools"
           dirname "$tools" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "sdk=$ANDROID_HOME" >> "$GITHUB_OUTPUT"
 
       - name: Install Android build tools
         run: sdkmanager "platforms;android-30" "build-tools;35.0.0"
 
       - name: Build Robot Controller with TeamCode
-        run: ./gradlew :TeamCode:assembleDebug --no-daemon --stacktrace
+        run: ./gradlew :TeamCode:assembleDebug --no-daemon --build-cache --stacktrace
+
+      # Change the key suffix to refresh the image; it must match the one in ftc-smoke.sh.
+      - name: Cache Android emulator image
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.android.outputs.sdk }}/system-images/android-30/google_apis/x86_64
+          key: android-image-${{ runner.os }}-30-google_apis-x86_64-v1
 
       - name: Start Robot Controller on an Android emulator
         run: bash scripts/ftc-smoke.sh
+
+      - name: Upload startup diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ftc-startup-diagnostics
+          path: ${{ runner.temp }}/ftc-diagnostics
+          if-no-files-found: ignore
+          retention-days: 7
