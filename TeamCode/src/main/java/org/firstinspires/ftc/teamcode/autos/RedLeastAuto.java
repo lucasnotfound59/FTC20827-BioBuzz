@@ -28,9 +28,9 @@ import org.firstinspires.ftc.teamcode.utils.Alliance;
 public final class RedLeastAuto extends BaseAuto {
     // ---------- Cooperation timing: set these in Panels before INIT ----------
     // Seconds to wait at shooting position 2 before shooting, e.g. for the partner to tip the HIVE.
-    public static double WAIT_BEFORE_SHOOT_SECONDS = 2.0;
+    public static double WAIT_BEFORE_SHOOT_SECONDS = 7.0;
     // Seconds to wait after shooting before driving to PARK, e.g. to stay out of the partner's way.
-    public static double WAIT_BEFORE_PARK_SECONDS = 1.0;
+    public static double WAIT_BEFORE_PARK_SECONDS = 0.0;
 
     public static double SHOOT_SECONDS = 3.0;
     // Whatever is still running (waits included) is cut off this long before the end of AUTO,

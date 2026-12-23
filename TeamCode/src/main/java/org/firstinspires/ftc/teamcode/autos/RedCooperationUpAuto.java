@@ -25,9 +25,9 @@ public final class RedCooperationUpAuto extends BaseAuto {
     public static double SHOOT_SECONDS = 2.0;
     public static double FLOWER_SECONDS = 2.0;
     // Set in Panels before INIT: wait at SHOOT_2 after arriving from START_2.
-    public static double WAIT_BEFORE_FIRST_SHOOT_SECONDS = 6;
+    public static double WAIT_BEFORE_FIRST_SHOOT_SECONDS = 7;
     // Wait before the second shot, after returning from FLOWER_2.
-    public static double WAIT_BEFORE_SHOOT_SECONDS = 1.5;
+    public static double WAIT_BEFORE_SHOOT_SECONDS = 0.0;
     public static double PARK_RESERVE_SECONDS = 4.0;
     public static long LONG_PATH_TIMEOUT_MS = 8000;
 

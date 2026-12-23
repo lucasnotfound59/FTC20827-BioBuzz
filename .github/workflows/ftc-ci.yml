@@ -1,0 +1,47 @@
+name: FTC CI
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ftc-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  robot-controller:
+    # This check name is required by the master ruleset.
+    name: FTC SDK build and startup
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Locate Android command-line tools
+        run: |
+          tools=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort -V | tail -1)
+          test -x "$tools"
+          dirname "$tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+
+      - name: Install Android build tools
+        run: sdkmanager "platforms;android-30" "build-tools;35.0.0"
+
+      - name: Build Robot Controller with TeamCode
+        run: ./gradlew :TeamCode:assembleDebug --no-daemon --stacktrace
+
+      - name: Start Robot Controller on an Android emulator
+        run: bash scripts/ftc-smoke.sh

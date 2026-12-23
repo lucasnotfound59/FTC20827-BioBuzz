@@ -15,9 +15,11 @@ public final class GamepadConfig {
     // Turn input multiplier: 0.0 disables turning, 1.0 uses full turn power.
     public static final double TURN_LIMIT = 0.7;
     private final Gamepad gamepad1;
+    private final Gamepad gamepad2;
 
-    public GamepadConfig(@NotNull final Gamepad gamepad1) {
+    public GamepadConfig(@NotNull final Gamepad gamepad1, @NotNull final Gamepad gamepad2) {
         this.gamepad1 = gamepad1;
+        this.gamepad2 = gamepad2;
     }
 
     /** LB (hold): intake. Takes priority over outtake. */
@@ -52,18 +54,35 @@ public final class GamepadConfig {
         return gamepad1.right_stick_x;
     }
 
-    /** D-pad left (press): toggle between turret auto-aim and front lock. */
+    /** Operator D-pad down: toggle turret auto-aim and manual. */
     public boolean isTurretModeToggleHeld() {
-        return gamepad1.dpad_left;
+        return gamepad2.dpad_down;
     }
 
-    /** D-pad right (press): switch between field-centric and robot-centric driving. */
+    public boolean isTurretTrimLeftHeld() {
+        return gamepad2.dpad_left;
+    }
+
+    public boolean isTurretTrimRightHeld() {
+        return gamepad2.dpad_right;
+    }
+
+    public double getBlockerAdjustment() {
+        return -gamepad2.right_stick_y;
+    }
+
+    /** Operator D-pad up: switch between field-centric and robot-centric driving. */
     public boolean isDriveModeToggleHeld() {
-        return gamepad1.dpad_right;
+        return gamepad2.dpad_up;
     }
 
-    /** A (press): lowers or raises the Flower splitter. */
+    /** Y (press): lowers or raises the Flower splitter. */
     public boolean isSplitterHeld() {
+        return gamepad1.y;
+    }
+
+    /** A (press): reset localization to the configured reset point. */
+    public boolean isPoseResetHeld() {
         return gamepad1.a;
     }
 

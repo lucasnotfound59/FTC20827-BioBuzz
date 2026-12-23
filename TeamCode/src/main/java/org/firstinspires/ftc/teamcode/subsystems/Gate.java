@@ -13,8 +13,8 @@ import org.jetbrains.annotations.NotNull;
 @Configurable
 public final class Gate extends SubsystemBase {
     // Placeholder positions in [0, 1]; tune for the mechanism in Panels.
-    public static double OPEN_POSITION = 0.1;
-    public static double CLOSED_POSITION = 0.4;
+    public static double OPEN_POSITION = 0.2;
+    public static double CLOSED_POSITION = 0.5;
 
     private final ServoImplEx gate;
 
