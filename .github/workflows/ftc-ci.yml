@@ -44,7 +44,10 @@ jobs:
         run: sdkmanager "platforms;android-30" "build-tools;35.0.0"
 
       - name: Build Robot Controller with TeamCode
-        run: ./gradlew :TeamCode:assembleDebug --no-daemon --build-cache --stacktrace
+        # The 1 GB heap in gradle.properties runs out while packaging the APK with the build cache on.
+        run: >-
+          ./gradlew :TeamCode:assembleDebug --no-daemon --build-cache --stacktrace
+          "-Dorg.gradle.jvmargs=-Xmx4g"
 
       # Change the key suffix to refresh the image; it must match the one in ftc-smoke.sh.
       - name: Cache Android emulator image
