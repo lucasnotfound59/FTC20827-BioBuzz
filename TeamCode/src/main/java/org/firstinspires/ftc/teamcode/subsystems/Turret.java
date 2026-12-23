@@ -51,7 +51,7 @@ public final class Turret extends SubsystemBase {
     // 舵机在 CENTER_POSITION（0.5）时，云台在 turret 角度空间中的朝向（0° = 正车头，逆时针为正）。
     // 当前舵机/齿轮相对设计状态反装了 180°：舵机中位对应车尾 180°，正车头落在行程两端 0.0/1.0。
     // 这个常量就是对“中位朝向”的建模；若日后把舵机盘重装回正（中位 = 车头），把这里改回 0.0。
-    private static final double CENTER_ANGLE_DEGREES = 180.0;
+    private static final double CENTER_ANGLE_DEGREES = 0.0;
     // 云台指令相对舵机中位的最大偏转角：±70°，保护云台机构/线束行程。
     // 当前反装（中位 = 车尾）下即车尾方向 ±70°；装回正（中位 = 车头）后即为车头 ±70°。
     // 限位后指令不会到达行程两端，跨接缝死区（SEAM_MIN_POSITION_STEP）实际上不再触发。
