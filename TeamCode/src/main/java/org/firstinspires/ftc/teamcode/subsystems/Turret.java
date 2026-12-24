@@ -13,8 +13,8 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 
 /**
  * 云台：一个 Axon Mini MK2 舵机通过齿轮带动云台转动。
- * AUTO 和 TeleOp 在 START 后根据里程计跟踪本联盟的 CELL。TeleOp 按一下方向键左
- * 切换自瞄与锁车头。INIT 时舵机保持释放。
+ * AUTO 和 TeleOp 在 START 后根据里程计跟踪本联盟的 CELL。TeleOp 中操作手（gamepad 2）
+ * 按一下方向键下切换自瞄与手动。INIT 时舵机保持释放。
  *
  * <h3>两种“角度”，不要混淆</h3>
  * <ul>
@@ -24,8 +24,15 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
  * </ul>
  *
  * <h3>自瞄的对应关系</h3>
- * 舵机位置 0.5 对应正车头。云台指令限制在相对车头的 -90° 到 +90°。
- * 按默认 360° 量程换算，舵机位置 0.25、0.5、0.75 分别对应右侧、车头、左侧。
+ * 舵机位置 {@link #CENTER_POSITION} 对应正车头（0°）。1:1 齿轮比、360° 行程下，舵机位置每变化
+ * 0.1，云台转 36°。指令被限制在车头左右 ±70°（ANGLE_LIMIT_DEGREES），换算成舵机位置约为
+ * CENTER_POSITION ± 0.194，不会到达行程两端。
+ *
+ * <h3>目标在范围外（车侧后方、车尾）</h3>
+ * 云台停在离目标较近的一侧边界（+70° 或 -70°），同时 {@link #isTargetOutOfRange()} 返回 true，
+ * TeleOp 和 AUTO 据此不开闸门，避免朝错误方向射球。目标在正车尾附近时，+179° 和 -179° 只差 2°，
+ * 却对应相反的两侧边界，里程计噪声会让云台左右来回甩 140°。所以在正车尾左右
+ * {@link #REAR_HOLD_DEGREES} 以内，云台保持当前这一侧不换边。
  *
  * <h3>换算公式</h3>
  * 舵机位置 = CENTER_POSITION + 云台偏移角 / DEGREES_PER_SERVO_RANGE。
@@ -46,9 +53,10 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 public final class Turret extends SubsystemBase {
     // ---------- 自瞄用的几何常量 ----------
 
-    // 舵机在 CENTER_POSITION 时，云台相对车头朝向 0°（正车头）。
-    private static final double CENTER_ANGLE_DEGREES = 0.0;
-    public static final double ANGLE_LIMIT_DEGREES = 70.0;
+    // 云台指令相对正车头的最大偏转角：±70°，保护云台机构/线束行程。
+    private static final double ANGLE_LIMIT_DEGREES = 70.0;
+    // 目标超过边界这么多度才算“够不着”，回到 ±70° 以内才解除，避免目标正好在边界时闸门反复开关。
+    private static final double OUT_OF_RANGE_MARGIN_DEGREES = 3.0;
     // 直连齿轮比 1:1。
     private static final double SERVO_TO_TURRET_RATIO = 1.0;
     // 舵机在 PWM 500~2500 µs 之间转过的角度（Servo 模式，配合 Axon 编程器的设置）。
@@ -69,12 +77,18 @@ public final class Turret extends SubsystemBase {
     // 0.002 ≈ 云台 0.72°（按 360° 量程）。底盘停转后若云台还在微微抖动，调大；瞄缓慢移动
     // 的目标跟不上时调小。两个方向对称，不影响大角度跟踪（顺时针、逆时针都转得到）。
     public static double MIN_POSITION_STEP = 0.002;
+    // 目标在正车尾左右这么多度以内时，云台保持当前停靠的那一侧，不换边。
+    // 停在边界时仍左右来回甩就调大；目标已明显绕到另一侧、云台却迟迟不换边就调小。
+    public static double REAR_HOLD_DEGREES = 20.0;
 
     private final ServoImplEx turret;
     // 最近一次命令的云台角度（不是测量值）。第一次命令之前是 NaN。
     private double commandedAngleDegrees = Double.NaN;
     // 最近一次发给舵机的位置指令（不是测量值）。第一次命令之前是 NaN。
     private double commandedPosition = Double.NaN;
+    // 目标超出范围时云台停在哪一侧：+1 = 左侧边界，-1 = 右侧边界，0 = 目标在范围内。
+    private double limitSide = 0.0;
+    private boolean targetOutOfRange;
 
     /** INIT 时构造：舵机不出力，可以用手摆云台（规则要求 INIT 后机器人不能自己动）。 */
     public Turret(HardwareMap hardwareMap) {
@@ -91,9 +105,9 @@ public final class Turret extends SubsystemBase {
 
     // ==================== 自瞄 ====================
 
-    /** 将云台转到车头（舵机 CENTER_POSITION），也用于物理对中校准。 */
+    /** 将云台转到正车头。舵机位置为 CENTER_POSITION，也用于物理对中校准。 */
     public void lockTurret() {
-        setAngleDegrees(CENTER_ANGLE_DEGREES);
+        setAngleDegrees(0.0);
     }
 
     /**
@@ -109,6 +123,10 @@ public final class Turret extends SubsystemBase {
         aimAt(robotPose, target, 0.0);
     }
 
+    /**
+     * 自瞄，另加一个人工微调角（度，正值向车左侧）。微调角直接加在算出的方位角上，
+     * 用于现场修正固定的瞄准偏差；超出行程的部分由 setAngleDegrees 截断。
+     */
     public void aimAt(Pose robotPose, Pose target, double trimDegrees) {
         if (robotPose == null || target == null) {
             return;
@@ -126,7 +144,7 @@ public final class Turret extends SubsystemBase {
 
     /**
      * 让云台转到指定的“云台角度”（相对机器人，0° = 车头，逆时针为正）。
-     * 将角度归一化后限制在 -90° 到 +90°。
+     * 归一化后限制在车头 ±ANGLE_LIMIT_DEGREES（70°），超出时停在一侧边界（见类注释）。
      */
     public void setAngleDegrees(double angleDegrees) {
         double centerPosition = CENTER_POSITION;
@@ -137,27 +155,31 @@ public final class Turret extends SubsystemBase {
             return;
         }
 
-        // Preserve both signed endpoints when the caller supplies -180° or +180°.
-        double offsetDegrees = (angleDegrees - CENTER_ANGLE_DEGREES) % 360.0;
-        if (Math.abs(offsetDegrees) > 180.0) {
-            offsetDegrees = AngleUnit.normalizeDegrees(offsetDegrees);
-        }
-        offsetDegrees = Range.clip(offsetDegrees, -ANGLE_LIMIT_DEGREES, ANGLE_LIMIT_DEGREES);
+        // 归一化到 -180°~+180°，再按 ±70° 限位。
+        double offsetDegrees = limitOffset(AngleUnit.normalizeDegrees(angleDegrees));
         double newPosition = Range.clip(centerPosition + offsetDegrees / degreesPerServoRange, 0.0, 1.0);
 
-        // Ignore small changes caused by odometry noise.
+        // 忽略里程计噪声引起的微小变化。
         if (Double.isFinite(commandedPosition)
                 && Math.abs(newPosition - commandedPosition) < MIN_POSITION_STEP) {
             return;
         }
         moveServo(newPosition);
         // 记下实际命令的云台角度（已经过限制和截断），给遥测用。
-        commandedAngleDegrees = CENTER_ANGLE_DEGREES
-                + (newPosition - centerPosition) * degreesPerServoRange;
+        commandedAngleDegrees = (newPosition - centerPosition) * degreesPerServoRange;
     }
 
     /**
-     * 最近一次命令的云台角度（0° = 车头，范围 -90°~+90°），第一次命令之前是 NaN。
+     * 目标是否够不着：超过 ±73° 时变为 true，回到 ±70° 以内才恢复 false。
+     * 为 true 时云台停在边界，没有对准目标，不应开闸门。
+     * 不代表舵机已经转到位（舵机没有位置反馈）。还没有角度指令时为 false。
+     */
+    public boolean isTargetOutOfRange() {
+        return targetOutOfRange;
+    }
+
+    /**
+     * 最近一次命令的云台角度（0° = 车头，范围 -70°~+70°），第一次命令之前是 NaN。
      * 这是命令值不是测量值，遥测 "Turret angle command (deg)" 显示的就是它。
      */
     public double getCommandedAngleDegrees() {
@@ -170,6 +192,25 @@ public final class Turret extends SubsystemBase {
     }
 
     // ==================== 内部 ====================
+
+    // 把归一化后的角度限制到 ±70°，并记录目标是否超出范围、停在哪一侧。
+    private double limitOffset(double offsetDegrees) {
+        if (Math.abs(offsetDegrees) <= ANGLE_LIMIT_DEGREES) {
+            limitSide = 0.0;
+            targetOutOfRange = false;
+            return offsetDegrees;
+        }
+        if (Math.abs(offsetDegrees) > ANGLE_LIMIT_DEGREES + OUT_OF_RANGE_MARGIN_DEGREES) {
+            targetOutOfRange = true;
+        }
+        double side = Math.signum(offsetDegrees);
+        boolean nearRear = Math.abs(offsetDegrees) > 180.0 - REAR_HOLD_DEGREES;
+        // 已经停在一侧、目标又在正车尾附近：保持这一侧，避免噪声让云台左右来回甩。
+        if (limitSide == 0.0 || !nearRear) {
+            limitSide = side;
+        }
+        return limitSide * ANGLE_LIMIT_DEGREES;
+    }
 
     // 发位置并确保 PWM 打开（release() 之后舵机是关着的）。SDK 会缓存，重复调用不会多发指令。
     private void moveServo(double position) {

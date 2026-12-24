@@ -67,16 +67,13 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
     public final void run() {
         beforeDriveRun();
 
-        boolean fireHeld = controls.isFireHeld();
         boolean spinUpHeld = controls.isSpinUpHeld();
+        boolean fireHeld = controls.isFireHeld();
         boolean shooterAlwaysOn = Shooter.TELEOP_ALWAYS_ON;
-        updateTurret(turret);
         if (shooterAlwaysOn) {
             shooter.runAtFixedShootVelocity();
         } else if (spinUpHeld || fireHeld) {
-            shooter.shoot(ShotSpeedCalibration.targetVelocity(distanceToCell()));
-        } else if (shooter.isFlywheelRequested()) {
-            shooter.stopFlywheel();
+            shooter.setVelocity(ShotSpeedCalibration.targetVelocity(getCellDistanceIn()));
         }
 
         // The scheduler updates the flywheel controller.
@@ -92,8 +89,16 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
         }
         splitterButtonWasHeld = splitterHeld;
 
-        // Open the gate only while shooting is requested and the flywheel is fast enough.
-        boolean gateOpen = fireHeld && shooter.canOpenGate();
+        if (!shooterAlwaysOn && !spinUpHeld && !fireHeld) {
+            shooter.stopFlywheel();
+        }
+        updateTurret(turret);
+
+        // Feed only while shooting is requested, the flywheel is fast enough and the turret can
+        // reach the target. Manual turret mode always counts as reachable.
+        boolean turretOutOfRange = turret.isTargetOutOfRange();
+        boolean gateOpen = fireHeld && shooter.canOpenGate() && !turretOutOfRange;
+        // LB takes priority over LT.
         boolean collecting = !fireHeld && controls.isIntakeHeld();
         boolean ejecting = !fireHeld && !collecting && controls.isOuttakeHeld();
 
@@ -107,6 +112,7 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
                 intake.runOuttake();
                 shooter.preshooterForOuttake();
             } else if (spinUpHeld) {
+                // RB spin-up: keep balls held in the robot until RT fires.
                 intake.runIntakeSlow();
                 shooter.runPreshooterSlow();
             } else if (collecting) {
@@ -119,8 +125,9 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
         }
 
         addDriveTelemetry();
-        telemetry.addData("Shooter activation", shooterAlwaysOn ? "Always on" : "R1 / R2");
         telemetry.addData("Shooter", shooter.isAvailable() ? "ready" : "no hardware - shooting disabled");
+        telemetry.addData("Shooter activation", shooterAlwaysOn ? "Always on" : "R1 / R2");
+        telemetry.addData("Shooter Distance Mode", ShotSpeedCalibration.status(getCellDistanceIn()));
         telemetry.addData("Shooter Left Power Actual", shooter.getLeftPower());
         telemetry.addData("Shooter Right Power Actual", shooter.getRightPower());
         telemetry.addData("Shooter Velocity Command", shooter.getCommandedVelocity());
@@ -135,7 +142,9 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
         telemetry.addData("Splitter Position Command", intake.getSplitterPosition());
         telemetry.addData("Blocker Position Command", blocker.getCommandedPosition());
         telemetry.addData("Fire", !fireHeld ? "-"
-                : !gateOpen ? "waiting for shooter speed" : "gate open, feeding");
+                : gateOpen ? "gate open, feeding"
+                : turretOutOfRange ? "CELL outside turret range - turn the robot"
+                : "waiting for shooter speed");
         telemetry.addData("Gate Position Command", gate.getPosition());
         telemetry.update();
     }
@@ -146,7 +155,10 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
     /** Updates the turret every TeleOp loop in the selected mode. */
     protected abstract void updateTurret(Turret turret);
 
-    protected abstract double distanceToCell();
+    /** Robot-to-aimed-CELL distance in inches for distance-based flywheel speed; NaN keeps SHOOT_VELOCITY. */
+    protected double getCellDistanceIn() {
+        return Double.NaN;
+    }
 
     protected abstract void stopDrive();
 

@@ -24,10 +24,10 @@ import org.firstinspires.ftc.teamcode.subsystems.Gate;
 import org.firstinspires.ftc.teamcode.subsystems.Intake;
 import org.firstinspires.ftc.teamcode.subsystems.PathFollower;
 import org.firstinspires.ftc.teamcode.subsystems.Shooter;
-import org.firstinspires.ftc.teamcode.utils.ShotSpeedCalibration;
 import org.firstinspires.ftc.teamcode.subsystems.Turret;
 import org.firstinspires.ftc.teamcode.utils.Alliance;
 import org.firstinspires.ftc.teamcode.utils.AutoHandoff;
+import org.firstinspires.ftc.teamcode.utils.ShotSpeedCalibration;
 
 import java.util.LinkedHashSet;
 import java.util.Locale;
@@ -86,7 +86,6 @@ public abstract class BaseAuto extends CommandOpMode {
     private final Points.CellSelector aimSelector = new Points.CellSelector();
     // CELL the turret is currently aiming at; null until the first valid pose.
     private Pose aimTarget;
-    private double shotVelocity;
     private final ElapsedTime autoTimer = new ElapsedTime();
     private final Set<String> setupWarnings = new LinkedHashSet<>();
     private Pose startFieldPose;
@@ -145,9 +144,6 @@ public abstract class BaseAuto extends CommandOpMode {
     public final void preRun() {
         // Discard whatever the odometry picked up while the robot was being placed.
         follower.setPose(startFieldPose);
-        aimTarget = aimSelector.select(alliance, startFieldPose.y());
-        shotVelocity = ShotSpeedCalibration.targetVelocity(
-                ShotSpeedCalibration.distanceToCell(startFieldPose, aimTarget));
         autoTimer.reset();
         // Routines explicitly select collection, loaded transport, or shooting power.
         intake.stop();
@@ -161,19 +157,20 @@ public abstract class BaseAuto extends CommandOpMode {
             CommandScheduler.getInstance().cancelAll();
             stopAll();
         }
+        super.run();
+
         // Continuous self-aim from the live odometry pose, no overrides. Skipped once the
         // end guard has released the turret so nothing re-powers it before TELEOP (G403).
         Pose aimPose = follower.getPose();
         if (!endGuardTripped && aimPose != null) {
             aimTarget = aimSelector.select(alliance, aimPose.y());
             turret.aimAt(aimPose, aimTarget);
+            // Routines may spin up before driving to the shooting point; track the distance
+            // on the way so the flywheel is already at the right speed when the gate opens.
+            if (shooter.getCommandedVelocity() > 0.0) {
+                shooter.setVelocity(ShotSpeedCalibration.targetVelocity(currentAimDistanceIn()));
+            }
         }
-        double distance = ShotSpeedCalibration.distanceToCell(aimPose, aimTarget);
-        shotVelocity = ShotSpeedCalibration.targetVelocity(distance);
-        if (!endGuardTripped && shooter.isFlywheelRequested()) {
-            shooter.shoot(shotVelocity);
-        }
-        super.run();
 
         telemetry.addData("Alliance", alliance);
         telemetry.addData("AUTO time left (s)", secondsLeft());
@@ -185,19 +182,13 @@ public abstract class BaseAuto extends CommandOpMode {
         // Same wording as the TeleOp so a missing shooter is obvious on the Driver Station.
         telemetry.addData("Shooter", shooter.isAvailable() ? "ready" : "no hardware - shooting skipped");
         telemetry.addData("Shooter Velocity Command", shooter.getCommandedVelocity());
-        telemetry.addData("Distance to CELL (in)", "%.1f", distance);
-        telemetry.addData("Shot speed mode", Shooter.USE_VELOCITY
-                ? ShotSpeedCalibration.status(distance) : "Open-loop power");
-        if (Shooter.USE_VELOCITY) {
-            telemetry.addData("Shot speed target (ticks/s)", "%.1f", shotVelocity);
-        }
-        telemetry.addData("Shooter Power Command", shooter.getCommandedPower());
         telemetry.addData("Shooter Encoder Mismatch", shooter.isEncoderMismatch());
         telemetry.addData("Turret angle command (deg)", turret.getCommandedAngleDegrees());
         telemetry.addData("Turret servo command", turret.getCommandedPosition());
         if (aimTarget != null) {
             telemetry.addData("Aim target (in)", String.format(Locale.US,
                     "(%.1f, %.1f)", aimTarget.x(), aimTarget.y()));
+            telemetry.addData("Distance to CELL (in)", "%.1f", currentAimDistanceIn());
         }
         telemetry.addData("Intake", intake.isAvailable() ? "ready" : "no hardware - intake disabled");
         telemetry.addData("Intake Power Command", intake.getCommandedPower());
@@ -387,7 +378,14 @@ public abstract class BaseAuto extends CommandOpMode {
     }
 
     protected final Command spinUp() {
-        return new InstantCommand(() -> shooter.shoot(shotVelocity), shooter);
+        return new InstantCommand(
+                () -> shooter.setVelocity(ShotSpeedCalibration.targetVelocity(currentAimDistanceIn())),
+                shooter);
+    }
+
+    /** Distance in inches from the current pose to the CELL the turret is aiming at. */
+    private double currentAimDistanceIn() {
+        return ShotSpeedCalibration.distanceToCell(follower.getPose(), aimTarget);
     }
 
     protected final Command deploySplitter() {
@@ -407,13 +405,18 @@ public abstract class BaseAuto extends CommandOpMode {
         return new InstantCommand(intake::runIntakeSlow, intake);
     }
 
+    /** Same gate condition as TeleOp RT: flywheel at speed and the CELL within turret range. */
+    private boolean canFeed() {
+        return shooter.canOpenGate() && !turret.isTargetOutOfRange();
+    }
+
     protected final Command intakeOff() {
         return new InstantCommand(intake::stop, intake);
     }
 
     /**
      * Matches TeleOp RT: spins up with the gate closed and intake stopped, then feeds only
-     * while canOpenGate() is true. The shooting window lasts feedSeconds after first readiness;
+     * while canFeed() is true. The shooting window lasts feedSeconds after first readiness;
      * speed dips close the gate and stop the intake without extending that window. If readiness
      * never arrives, the routine's parking reserve/end guard interrupts the wait. Completion or
      * interruption stops the intake and flywheel and closes the gate.
@@ -434,9 +437,9 @@ public abstract class BaseAuto extends CommandOpMode {
                     gate.close();
                     intake.stop();
                 }, shooter, gate, intake),
-                new WaitUntilCommand(shooter::canOpenGate),
+                new WaitUntilCommand(this::canFeed),
                 new RunCommand(() -> {
-                    if (shooter.canOpenGate()) {
+                    if (canFeed()) {
                         gate.open();
                         intake.runIntakeForShooting();
                         shooter.runPreshooter();

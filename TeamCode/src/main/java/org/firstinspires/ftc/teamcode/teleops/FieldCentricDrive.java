@@ -6,14 +6,16 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import org.firstinspires.ftc.teamcode.subsystems.GamepadConfig;
 
 /**
- * Field-centric manual drive: stick-forward moves away from the selected alliance's
- * drivers (+x RED, -x BLUE).
- * Pose, B/X paths and AUTO handoff come from {@link PedroDriveTeleOp}.
+ * Field-centric manual drive: stick-forward drives along the alliance's driver-forward
+ * heading ({@link Alliance#driverForwardHeading()} plus
+ * {@link PedroDriveTeleOp#DRIVER_FORWARD_OFFSET_DEG}). Pose, B/X paths and AUTO handoff come
+ * from {@link PedroDriveTeleOp}.
  */
 @TeleOp(name = "Field-Centric")
 public final class FieldCentricDrive extends PedroDriveTeleOp {
     private boolean robotCentric;
     private boolean driveModeWasHeld;
+    private int modeToggleCount;
 
     @Override
     protected boolean updateDriveMode(GamepadConfig controls) {
@@ -22,9 +24,16 @@ public final class FieldCentricDrive extends PedroDriveTeleOp {
         driveModeWasHeld = held;
         if (changed) {
             robotCentric = !robotCentric;
+            modeToggleCount++;
             controls.rumble(200);
         }
         return changed;
+    }
+
+    @Override
+    protected String driveFrameState() {
+        return (robotCentric ? "ROBOT (headless)" : "FIELD (driver-forward)")
+                + ", p2 dpad_up=" + gamepad2.dpad_up + ", toggles=" + modeToggleCount;
     }
 
     @Override
@@ -40,7 +49,7 @@ public final class FieldCentricDrive extends PedroDriveTeleOp {
     @Override
     protected String stickFrameHint() {
         return (robotCentric ? "ROBOT: forward follows the robot."
-                : "FIELD: forward away from drivers (+x RED, -x BLUE).")
+                : "FIELD: forward = driver-forward (" + Math.round(driverForwardHeadingDeg()) + " deg).")
                 + " P2 D-pad up: toggle drive frame and cancel the current path.";
     }
 }
