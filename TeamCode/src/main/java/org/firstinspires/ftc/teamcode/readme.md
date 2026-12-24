@@ -57,7 +57,7 @@ Driver uses gamepad 1; the operator controls (turret, blocker, drive frame) use 
 | B (press) | Pedro drives to the SHOOT_1 distance from the current CELL |
 | X (press) | Pedro drives to the SHOOT_2 distance from the current CELL |
 | Gamepad 2 D-pad down (press) | Toggle between turret auto-aim and manual mode |
-| Gamepad 2 D-pad left/right (press) | Trim the turret target ±`TURRET_TRIM_STEP_DEG` in either turret mode |
+| Gamepad 2 D-pad left/right (press) | Auto-aim: trim the aim by ±`TURRET_TRIM_STEP_DEG`. Manual: turn the turret by the same step |
 | Gamepad 2 right stick Y | Move the blocker servo |
 | Gamepad 2 D-pad up (press) | Switch between field-centric and robot-centric driving in the Field-Centric OpMode and cancel the current path |
 
@@ -71,7 +71,7 @@ Both TeleOp and AUTO set the flywheel target from the robot's distance to the CE
 
 ## Field-Centric and Robot-Centric TeleOps
 
-The turret servo stays released during INIT. From START, AUTO and TeleOp continuously track the alliance CELL using the live odometry pose. In TeleOp, Gamepad 2 D-pad down toggles between auto-aim and manual turret mode; the operator D-pad left/right trim (±5° per press, clamped to ±70°) shifts the aim in both modes to correct a fixed offset on the field. RB and RT control shooting independently of turret mode. `Turret.CENTER_POSITION` (0.45) is the servo position with the turret facing the robot front. AUTO releases the turret when its end guard trips, and both OpModes release it at STOP.
+The turret servo stays released during INIT. From START, AUTO and TeleOp continuously track the alliance CELL using the live odometry pose. In TeleOp, Gamepad 2 D-pad down toggles between auto-aim and manual turret mode; manual mode starts from the turret's current angle. Operator D-pad left/right (±5° per press, clamped to ±70°) trims the aim in auto-aim, to correct a fixed offset on the field, and turns the turret in manual mode. The two values are separate: manual moves do not change the auto-aim trim, which is kept when auto-aim resumes. RB and RT control shooting independently of turret mode. `Turret.CENTER_POSITION` (0.45) is the servo position with the turret facing the robot front. AUTO releases the turret when its end guard trips, and both OpModes release it at STOP.
 
 Use `Aim bearing (deg)` and `Turret angle command (deg)` to compare the target and commanded angles. Both use the robot front as zero; the command stops at ±70°, while the bearing can reach ±180° (straight back). If the turret turns the wrong way, flip `Turret.REVERSED` and re-INIT. To adjust `Turret.DEGREES_PER_SERVO_RANGE` in Panels, multiply the current value by the commanded deflection from the front divided by the measured deflection from the front. If the aim is off by a roughly constant angle, adjust `Turret.CENTER_POSITION`. If the bearing itself looks wrong, check the `Aim target (in)` CELL coordinates in `Points` against the real field.
 
