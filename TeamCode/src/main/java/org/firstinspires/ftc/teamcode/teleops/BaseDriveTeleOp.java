@@ -94,8 +94,13 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
         }
         updateTurret(turret);
 
-        // Feed only while shooting is requested and the flywheel is fast enough.
-        boolean gateOpen = fireHeld && shooter.canOpenGate();
+        // Feed only while shooting is requested, the flywheel is fast enough and the turret can
+        // reach the target. Manual turret mode always counts as reachable.
+        boolean turretOutOfRange = turret.isTargetOutOfRange();
+        boolean gateOpen = fireHeld && shooter.canOpenGate() && !turretOutOfRange;
+        // LB takes priority over LT.
+        boolean collecting = !fireHeld && controls.isIntakeHeld();
+        boolean ejecting = !fireHeld && !collecting && controls.isOuttakeHeld();
 
         if (gateOpen) {
             gate.open();
@@ -103,14 +108,14 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
             shooter.runPreshooter();
         } else {
             gate.close();
-            if (!fireHeld && controls.isOuttakeHeld()) {
+            if (ejecting) {
                 intake.runOuttake();
                 shooter.preshooterForOuttake();
             } else if (spinUpHeld) {
                 // RB spin-up: keep balls held in the robot until RT fires.
                 intake.runIntakeSlow();
                 shooter.runPreshooterSlow();
-            } else if (!fireHeld && controls.isIntakeHeld()) {
+            } else if (collecting) {
                 intake.runIntake();
                 shooter.preshooterForIntake();
             } else {
@@ -137,7 +142,9 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
         telemetry.addData("Splitter Position Command", intake.getSplitterPosition());
         telemetry.addData("Blocker Position Command", blocker.getCommandedPosition());
         telemetry.addData("Fire", !fireHeld ? "-"
-                : !gateOpen ? "waiting for shooter speed" : "gate open, feeding");
+                : gateOpen ? "gate open, feeding"
+                : turretOutOfRange ? "CELL outside turret range - turn the robot"
+                : "waiting for shooter speed");
         telemetry.addData("Gate Position Command", gate.getPosition());
         telemetry.update();
     }

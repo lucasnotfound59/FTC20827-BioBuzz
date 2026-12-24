@@ -21,7 +21,7 @@ import org.jetbrains.annotations.NotNull;
 @Configurable
 public final class Shooter extends SubsystemBase {
     // Shared velocity in encoder ticks per second; tune in Panels.
-    public static double SHOOT_VELOCITY = 1470;
+    public static double SHOOT_VELOCITY = 1450;
     // TeleOp: keep the flywheel at SHOOT_VELOCITY for the whole match instead of RB/RT spin-up.
     // Distance-based targets come from utils/ShotSpeedCalibration (CELL distance, piecewise
     // linear over any number of measured points), not from this class.
@@ -286,7 +286,7 @@ public final class Shooter extends SubsystemBase {
     /** True when the measured velocity exceeds the gate-opening threshold for a positive target. */
     public boolean canOpenGate() {
         return isAvailable() && commandedVelocity > 0.0
-                && measuredVelocity > commandedVelocity - OPEN_GATE_TOLERANCE;
+                && measuredVelocity > Math.max(0.0, commandedVelocity - OPEN_GATE_TOLERANCE);
     }
 
     /** True while the two shooter encoders disagree; check the wiring. */

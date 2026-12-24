@@ -405,13 +405,18 @@ public abstract class BaseAuto extends CommandOpMode {
         return new InstantCommand(intake::runIntakeSlow, intake);
     }
 
+    /** Same gate condition as TeleOp RT: flywheel at speed and the CELL within turret range. */
+    private boolean canFeed() {
+        return shooter.canOpenGate() && !turret.isTargetOutOfRange();
+    }
+
     protected final Command intakeOff() {
         return new InstantCommand(intake::stop, intake);
     }
 
     /**
      * Matches TeleOp RT: spins up with the gate closed and intake stopped, then feeds only
-     * while canOpenGate() is true. The shooting window lasts feedSeconds after first readiness;
+     * while canFeed() is true. The shooting window lasts feedSeconds after first readiness;
      * speed dips close the gate and stop the intake without extending that window. If readiness
      * never arrives, the routine's parking reserve/end guard interrupts the wait. Completion or
      * interruption stops the intake and flywheel and closes the gate.
@@ -432,9 +437,9 @@ public abstract class BaseAuto extends CommandOpMode {
                     gate.close();
                     intake.stop();
                 }, shooter, gate, intake),
-                new WaitUntilCommand(shooter::canOpenGate),
+                new WaitUntilCommand(this::canFeed),
                 new RunCommand(() -> {
-                    if (shooter.canOpenGate()) {
+                    if (canFeed()) {
                         gate.open();
                         intake.runIntakeForShooting();
                         shooter.runPreshooter();
