@@ -54,15 +54,14 @@ timeout 240 bash -c 'until [[ $(adb shell getprop sys.boot_completed) == 1 ]]; d
 # a Control Hub. The receivers are chosen when the broadcast is sent, so install after that.
 boot_broadcast_sent() {
   local events
-  events=$(adb logcat -d -b events)
+  events=$(timeout 2 adb logcat -d -b events) || return 1
   [[ "$events" == *'uc_send_user_broadcast'*'android.intent.action.BOOT_COMPLETED]'* ]]
 }
-for attempt in {1..60}; do
-  if boot_broadcast_sent; then
-    break
-  fi
-  if (( attempt == 60 )); then
+boot_broadcast_deadline=$((SECONDS + 120))
+until boot_broadcast_sent; do
+  if (( SECONDS >= boot_broadcast_deadline )); then
     echo "::warning::BOOT_COMPLETED was not seen in the log; the Robot Controller may exit once"
+    break
   fi
   sleep 2
 done
