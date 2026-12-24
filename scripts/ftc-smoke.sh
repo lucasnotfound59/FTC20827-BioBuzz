@@ -49,6 +49,22 @@ trap cleanup EXIT
 
 timeout 90 adb wait-for-device
 timeout 240 bash -c 'until [[ $(adb shell getprop sys.boot_completed) == 1 ]]; do sleep 2; done'
+# sys.boot_completed is set a few seconds before Android sends BOOT_COMPLETED. An app installed in
+# between receives it, and the FTC SDK's RunOnBoot then exits the Robot Controller on anything but
+# a Control Hub. The receivers are chosen when the broadcast is sent, so install after that.
+boot_broadcast_sent() {
+  local events
+  events=$(timeout 2 adb logcat -d -b events) || return 1
+  [[ "$events" == *'uc_send_user_broadcast'*'android.intent.action.BOOT_COMPLETED]'* ]]
+}
+boot_broadcast_deadline=$((SECONDS + 120))
+until boot_broadcast_sent; do
+  if (( SECONDS >= boot_broadcast_deadline )); then
+    echo "::warning::BOOT_COMPLETED was not seen in the log; the Robot Controller may exit once"
+    break
+  fi
+  sleep 2
+done
 adb shell input keyevent KEYCODE_MENU
 adb install -g "$apk"
 
