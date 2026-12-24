@@ -37,7 +37,8 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
 
     // A resets localization to the alliance's Points.RESET.
     public static boolean ENABLE_POSE_RESET = true;
-    // Manual turret trim step and limit in degrees (operator D-pad left/right).
+    // Operator D-pad left/right: step and limit in degrees, for both the auto-aim trim and the
+    // manual turret angle.
     public static double TURRET_TRIM_STEP_DEG = 5.0;
     public static double TURRET_TRIM_LIMIT_DEG = 70.0;
 
@@ -55,7 +56,10 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
     private boolean poseResetWasHeld;
     private boolean turretModeButtonWasHeld;
     private boolean turretManual;
+    // 自瞄微调角：只加在自瞄算出的角度上，修正固定偏差。切到手动再切回来时保留。
     private double turretTrimDegrees;
+    // 手动模式的云台角度（0° = 车头）。每次切到手动时取云台当前指令角度，不影响自瞄微调。
+    private double turretManualDegrees;
     private boolean turretTrimLeftWasHeld;
     private boolean turretTrimRightWasHeld;
     private AutoHandoff handoff;
@@ -117,6 +121,7 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
         follower.holdEnd.set(true);
         turretManual = false;
         turretTrimDegrees = 0.0;
+        turretManualDegrees = 0.0;
     }
 
     @Override
@@ -149,7 +154,7 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
             telemetry.addLine("Turret auto-aim starts from the configured START_* pose.");
         }
         telemetry.addLine("P2 D-pad down: toggle turret auto-aim / manual.");
-        telemetry.addLine("P2 D-pad left/right: trim turret in either mode. Right stick Y: move blocker.");
+        telemetry.addLine("P2 D-pad left/right: trim auto-aim, or turn the turret in manual. Right stick Y: move blocker.");
         telemetry.addLine("B/X: move to the SHOOT_1/SHOOT_2 distance from the current CELL.");
         telemetry.addLine("A: reset to the alliance RESET point when ENABLE_POSE_RESET is on.");
         telemetry.addData("B CELL distance (in)", "%.1f", shootingDistance(true));
@@ -205,6 +210,11 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
         boolean modeButtonHeld = controls.isTurretModeToggleHeld();
         if (modeButtonHeld && !turretModeButtonWasHeld) {
             turretManual = !turretManual;
+            if (turretManual) {
+                // 从云台当前指令角度开始，切换时云台不会跳动。还没有指令时从车头开始。
+                double commanded = turret.getCommandedAngleDegrees();
+                turretManualDegrees = Double.isFinite(commanded) ? commanded : 0.0;
+            }
         }
         turretModeButtonWasHeld = modeButtonHeld;
 
@@ -217,8 +227,12 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
         double step = TURRET_TRIM_STEP_DEG;
         if (trimLeft != trimRight && Double.isFinite(step) && step > 0.0) {
             double limit = Math.max(0.0, TURRET_TRIM_LIMIT_DEG);
-            turretTrimDegrees = Range.clip(turretTrimDegrees + (trimLeft ? step : -step),
-                    -limit, limit);
+            double change = trimLeft ? step : -step;
+            if (turretManual) {
+                turretManualDegrees = Range.clip(turretManualDegrees + change, -limit, limit);
+            } else {
+                turretTrimDegrees = Range.clip(turretTrimDegrees + change, -limit, limit);
+            }
         }
 
         Pose robotPose = follower.pose();
@@ -231,7 +245,7 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
         }
         cellDistance = distanceBetween(robotPose, aimTarget);
         if (turretManual) {
-            turret.setAngleDegrees(turretTrimDegrees);
+            turret.setAngleDegrees(turretManualDegrees);
         } else if (robotPose != null) {
             turret.aimAt(robotPose, aimTarget, turretTrimDegrees);
         }
@@ -345,7 +359,10 @@ public abstract class PedroDriveTeleOp extends BaseDriveTeleOp {
         }
         telemetry.addData("Alliance", alliance);
         telemetry.addData("Turret mode", turretManual ? "Manual" : "Auto-aim");
-        telemetry.addData("Turret trim (deg)", "%.1f", turretTrimDegrees);
+        telemetry.addData("Turret auto-aim trim (deg)", "%.1f", turretTrimDegrees);
+        if (turretManual) {
+            telemetry.addData("Turret manual angle (deg)", "%.1f", turretManualDegrees);
+        }
         if (pose == null) {
             telemetry.addData("Distance to CELL (in)", "Unavailable");
             return;
