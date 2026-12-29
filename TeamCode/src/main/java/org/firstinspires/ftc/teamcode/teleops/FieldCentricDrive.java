@@ -4,6 +4,8 @@ import com.pedropathing.follower.ManualDrive;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
 import org.firstinspires.ftc.teamcode.subsystems.GamepadConfig;
+import org.firstinspires.ftc.teamcode.utils.Alliance;
+import org.firstinspires.ftc.teamcode.utils.ButtonEdge;
 
 /**
  * Field-centric manual drive: stick-forward drives along the alliance's driver-forward
@@ -14,20 +16,18 @@ import org.firstinspires.ftc.teamcode.subsystems.GamepadConfig;
 @TeleOp(name = "Field-Centric")
 public final class FieldCentricDrive extends PedroDriveTeleOp {
     private boolean robotCentric;
-    private boolean driveModeWasHeld;
+    private final ButtonEdge driveModeButton = new ButtonEdge();
     private int modeToggleCount;
 
     @Override
     protected boolean updateDriveMode(GamepadConfig controls) {
-        boolean held = controls.isDriveModeToggleHeld();
-        boolean changed = held && !driveModeWasHeld;
-        driveModeWasHeld = held;
-        if (changed) {
-            robotCentric = !robotCentric;
-            modeToggleCount++;
-            controls.rumble(200);
+        if (!driveModeButton.pressed(controls.isDriveModeToggleHeld())) {
+            return false;
         }
-        return changed;
+        robotCentric = !robotCentric;
+        modeToggleCount++;
+        controls.rumble(200);
+        return true;
     }
 
     @Override

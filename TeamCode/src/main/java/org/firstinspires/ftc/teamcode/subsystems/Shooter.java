@@ -42,7 +42,7 @@ public final class Shooter extends SubsystemBase {
     // faster reading; below the minimum speed the ratio is too noisy to judge.
     public static double ENCODER_MISMATCH_RATIO = 0.2;
     public static double ENCODER_CHECK_MIN_VELOCITY = 300;
-    // isAtSpeed() passes when the measured speed is within this many ticks/s of the target.
+    // Allow this much speed loss below a positive target before closing the gate.
     public static double OPEN_GATE_TOLERANCE = 200;
     public static double PRESHOOTER_POWER = Intake.SHOOT_INTAKE_POWER; // Signed open-loop power, tunable in Panels.
     public static double PRESHOOTER_SLOW_POWER = 0.7; // RB spin-up: hold balls in without full feed.
@@ -65,16 +65,8 @@ public final class Shooter extends SubsystemBase {
         shooterRight = hMap.tryGet(DcMotorEx.class, "shooterRight");
         preShooter = hMap.tryGet(DcMotor.class, "preShooter");
 
-        if (shooterLeft != null) {
-            shooterLeft.setDirection(DcMotorSimple.Direction.REVERSE);
-            shooterLeft.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
-            shooterLeft.setPower(0.0);
-        }
-        if (shooterRight != null) {
-            shooterRight.setDirection(DcMotorSimple.Direction.FORWARD);
-            shooterRight.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
-            shooterRight.setPower(0.0);
-        }
+        configureFlywheelMotor(shooterLeft, DcMotorSimple.Direction.REVERSE);
+        configureFlywheelMotor(shooterRight, DcMotorSimple.Direction.FORWARD);
         if (preShooter != null) {
             preShooter.setPower(0.0);
             preShooter.setDirection(DcMotorSimple.Direction.FORWARD);
@@ -84,15 +76,27 @@ public final class Shooter extends SubsystemBase {
 
         usingPid = USE_PID;
         usingF = USE_F;
+        applyFlywheelMode();
+        stop();
+    }
+
+    private static void configureFlywheelMotor(DcMotorEx motor, DcMotorSimple.Direction direction) {
+        if (motor != null) {
+            motor.setDirection(direction);
+            motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+            motor.setPower(0.0);
+        }
+    }
+
+    private void applyFlywheelMode() {
+        DcMotor.RunMode mode = usingPid ? DcMotor.RunMode.RUN_WITHOUT_ENCODER
+                : DcMotor.RunMode.RUN_USING_ENCODER;
         if (shooterLeft != null) {
-            shooterLeft.setMode(usingPid ? DcMotor.RunMode.RUN_WITHOUT_ENCODER
-                    : DcMotor.RunMode.RUN_USING_ENCODER);
+            shooterLeft.setMode(mode);
         }
         if (shooterRight != null) {
-            shooterRight.setMode(usingPid ? DcMotor.RunMode.RUN_WITHOUT_ENCODER
-                    : DcMotor.RunMode.RUN_USING_ENCODER);
+            shooterRight.setMode(mode);
         }
-        stop();
     }
 
     /** True when both flywheel motors are configured; false means the shooter is off the robot. */
@@ -111,39 +115,30 @@ public final class Shooter extends SubsystemBase {
 
     // Call after checking shooter speed and opening the gate for feeding.
     public void runPreshooter() {
-        if (preShooter == null) {
-            return;
-        }
-        double power = PRESHOOTER_POWER;
-        preShooter.setPower(Double.isFinite(power) ? Math.max(-1.0, Math.min(1.0, power)) : 0.0);
+        setPreshooterPower(PRESHOOTER_POWER);
     }
 
     /** RB spin-up: run the preshooter slowly so held balls cannot roll back out. */
     public void runPreshooterSlow() {
-        if (preShooter == null) {
-            return;
-        }
-        double power = PRESHOOTER_SLOW_POWER;
-        preShooter.setPower(Double.isFinite(power) ? Math.max(-1.0, Math.min(1.0, power)) : 0.0);
+        setPreshooterPower(PRESHOOTER_SLOW_POWER);
     }
 
     public void stopPreshooter() {
-        if (preShooter == null) {
-            return;
-        }
-        preShooter.setPower(0.0);
+        setPreshooterPower(0.0);
     }
-    public void preshooterForIntake(){
-        if (preShooter == null) {
-            return;
-        }
-        preShooter.setPower(0.3);
+
+    public void preshooterForIntake() {
+        setPreshooterPower(0.3);
     }
-    public void preshooterForOuttake(){
-        if (preShooter == null) {
-            return;
+
+    public void preshooterForOuttake() {
+        setPreshooterPower(-0.5);
+    }
+
+    private void setPreshooterPower(double power) {
+        if (preShooter != null) {
+            preShooter.setPower(Double.isFinite(power) ? Math.max(-1.0, Math.min(1.0, power)) : 0.0);
         }
-        preShooter.setPower(-0.5);
     }
 
     public void setVelocity(double velocity) {
@@ -160,8 +155,7 @@ public final class Shooter extends SubsystemBase {
         }
         commandedVelocity = velocity;
         if (!usingPid) {
-            shooterLeft.setVelocity(velocity);
-            shooterRight.setVelocity(velocity);
+            setFlywheelVelocity(velocity);
         }
     }
 
@@ -176,10 +170,13 @@ public final class Shooter extends SubsystemBase {
         }
         measuredVelocity = measureVelocity();
         if (!usingPid) {
-            shooterLeft.setVelocity(commandedVelocity);
-            shooterRight.setVelocity(commandedVelocity);
+            setFlywheelVelocity(commandedVelocity);
             return;
         }
+        setFlywheelPower(calculatePidPower());
+    }
+
+    private double calculatePidPower() {
         if (usingF != USE_F) {
             // The integral was built for the old feedforward; start it fresh.
             usingF = USE_F;
@@ -209,8 +206,17 @@ public final class Shooter extends SubsystemBase {
         previousError = error;
         hasPreviousError = true;
 
-        shooterLeft.setPower(Math.max(-1.0, Math.min(1.0, output)));
-        shooterRight.setPower(Math.max(-1.0, Math.min(1.0, output)));
+        return Math.max(-1.0, Math.min(1.0, output));
+    }
+
+    private void setFlywheelPower(double power) {
+        shooterLeft.setPower(power);
+        shooterRight.setPower(power);
+    }
+
+    private void setFlywheelVelocity(double velocity) {
+        shooterLeft.setVelocity(velocity);
+        shooterRight.setVelocity(velocity);
     }
 
     public void stop() {
@@ -219,15 +225,8 @@ public final class Shooter extends SubsystemBase {
     }
 
     public void stopFlywheel() {
-        if (shooterLeft != null && shooterRight != null) {
-            if (usingPid) {
-                shooterLeft.setPower(0.0);
-                shooterRight.setPower(0.0);
-            } else {
-                // Use velocity consistently so SDK power caching cannot skip the stop.
-                shooterLeft.setVelocity(0.0);
-                shooterRight.setVelocity(0.0);
-            }
+        if (isAvailable()) {
+            stopFlywheelMotors();
         }
         commandedVelocity = 0.0;
         measuredVelocity = 0.0;
@@ -251,23 +250,22 @@ public final class Shooter extends SubsystemBase {
         return Math.abs(left) >= Math.abs(right) ? left : right;
     }
 
+    // Stop through the active control mode so SDK power caching cannot skip the stop.
+    private void stopFlywheelMotors() {
+        if (usingPid) {
+            setFlywheelPower(0.0);
+        } else {
+            setFlywheelVelocity(0.0);
+        }
+    }
+
     private void updateControlMode() {
         if (usingPid == USE_PID) {
             return;
         }
-        // Stop in the old mode before switching, including live Panels changes.
-        if (usingPid) {
-            shooterLeft.setPower(0.0);
-            shooterRight.setPower(0.0);
-        } else {
-            shooterLeft.setVelocity(0.0);
-            shooterRight.setVelocity(0.0);
-        }
+        stopFlywheelMotors();
         usingPid = USE_PID;
-        shooterLeft.setMode(usingPid ? DcMotor.RunMode.RUN_WITHOUT_ENCODER
-                : DcMotor.RunMode.RUN_USING_ENCODER);
-        shooterRight.setMode(usingPid ? DcMotor.RunMode.RUN_WITHOUT_ENCODER
-                : DcMotor.RunMode.RUN_USING_ENCODER);
+        applyFlywheelMode();
         resetController();
     }
 
