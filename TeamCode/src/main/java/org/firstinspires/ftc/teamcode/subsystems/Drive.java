@@ -32,27 +32,19 @@ public final class Drive extends SubsystemBase {
     private final DcMotorEx backRight;
 
     public Drive(@NotNull final HardwareMap hMap) {
-        frontLeft = hMap.get(DcMotorEx.class, FRONT_LEFT_NAME);
-        frontLeft.setDirection(FRONT_LEFT_DIRECTION);
-        frontLeft.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
-        frontLeft.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
-
-        frontRight = hMap.get(DcMotorEx.class, FRONT_RIGHT_NAME);
-        frontRight.setDirection(FRONT_RIGHT_DIRECTION);
-        frontRight.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
-        frontRight.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
-
-        backLeft = hMap.get(DcMotorEx.class, BACK_LEFT_NAME);
-        backLeft.setDirection(BACK_LEFT_DIRECTION);
-        backLeft.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
-        backLeft.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
-
-        backRight = hMap.get(DcMotorEx.class, BACK_RIGHT_NAME);
-        backRight.setDirection(BACK_RIGHT_DIRECTION);
-        backRight.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
-        backRight.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
-
+        frontLeft = configureMotor(hMap, FRONT_LEFT_NAME, FRONT_LEFT_DIRECTION);
+        frontRight = configureMotor(hMap, FRONT_RIGHT_NAME, FRONT_RIGHT_DIRECTION);
+        backLeft = configureMotor(hMap, BACK_LEFT_NAME, BACK_LEFT_DIRECTION);
+        backRight = configureMotor(hMap, BACK_RIGHT_NAME, BACK_RIGHT_DIRECTION);
         stop();
+    }
+
+    private static DcMotorEx configureMotor(HardwareMap hMap, String name, DcMotorSimple.Direction direction) {
+        DcMotorEx motor = hMap.get(DcMotorEx.class, name);
+        motor.setDirection(direction);
+        motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        motor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        return motor;
     }
 
     /** Sets normalized robot-centric forward, right-strafe, and turn inputs. */

@@ -11,18 +11,33 @@ import org.firstinspires.ftc.teamcode.subsystems.Gate;
 import org.firstinspires.ftc.teamcode.subsystems.Intake;
 import org.firstinspires.ftc.teamcode.subsystems.Shooter;
 import org.firstinspires.ftc.teamcode.subsystems.Turret;
+import org.firstinspires.ftc.teamcode.utils.ButtonEdge;
 import org.firstinspires.ftc.teamcode.utils.ShotSpeedCalibration;
+import org.firstinspires.ftc.teamcode.utils.StopActions;
 
 /** Shared hardware, controls, and lifecycle for drive TeleOps. */
 public abstract class BaseDriveTeleOp extends CommandOpMode {
+
+    private enum FireState {
+        IDLE("-"),
+        OUT_OF_RANGE("CELL outside turret range - turn the robot"),
+        SPINNING_UP("waiting for shooter speed"),
+        FEEDING("gate open, feeding");
+
+        final String message;
+
+        FireState(String message) {
+            this.message = message;
+        }
+    }
 
     private Shooter shooter;
     private Intake intake;
     private Gate gate;
     private Turret turret;
     private Blocker blocker;
-    private GamepadConfig controls;
-    private boolean splitterButtonWasHeld;
+    protected GamepadConfig controls;
+    private final ButtonEdge splitterButton = new ButtonEdge();
     private boolean splitterDeployed;
 
     @Override
@@ -56,7 +71,7 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
 
     @Override
     public final void preRun() {
-        splitterButtonWasHeld = controls.isSplitterHeld();
+        splitterButton.pressed(controls.isSplitterHeld());
         blocker.deploy();
         if (Shooter.TELEOP_ALWAYS_ON) {
             shooter.runAtFixedShootVelocity();
@@ -80,51 +95,67 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
         super.run();
         blocker.moveManually(controls.getBlockerAdjustment());
 
-        boolean splitterHeld = controls.isSplitterHeld();
-        if (splitterHeld && !splitterButtonWasHeld) {
-            boolean commanded = splitterDeployed ? intake.retractSplitter() : intake.deploySplitter();
-            if (commanded) {
-                splitterDeployed = !splitterDeployed;
-            }
-        }
-        splitterButtonWasHeld = splitterHeld;
-
+        updateSplitter();
         if (!shooterAlwaysOn && !spinUpHeld && !fireHeld) {
             shooter.stopFlywheel();
         }
         updateTurret(turret);
 
-        // Feed only while shooting is requested, the flywheel is fast enough and the turret can
-        // reach the target. Manual turret mode always counts as reachable.
-        boolean turretOutOfRange = turret.isTargetOutOfRange();
-        boolean gateOpen = fireHeld && shooter.canOpenGate() && !turretOutOfRange;
-        // LB takes priority over LT.
-        boolean collecting = !fireHeld && controls.isIntakeHeld();
-        boolean ejecting = !fireHeld && !collecting && controls.isOuttakeHeld();
+        FireState fire = fireState(fireHeld);
+        updateFeed(fire, spinUpHeld);
+        addDriveTelemetry();
+        addMechanismTelemetry(shooterAlwaysOn, fire);
+        telemetry.update();
+    }
 
-        if (gateOpen) {
+    private void updateSplitter() {
+        if (!splitterButton.pressed(controls.isSplitterHeld())) {
+            return;
+        }
+        boolean commanded = splitterDeployed ? intake.retractSplitter() : intake.deploySplitter();
+        if (commanded) {
+            splitterDeployed = !splitterDeployed;
+        }
+    }
+
+    private FireState fireState(boolean fireHeld) {
+        if (!fireHeld) {
+            return FireState.IDLE;
+        }
+        if (turret.isTargetOutOfRange()) {
+            return FireState.OUT_OF_RANGE;
+        }
+        return shooter.canOpenGate() ? FireState.FEEDING : FireState.SPINNING_UP;
+    }
+
+    private void updateFeed(FireState fire, boolean spinUpHeld) {
+        if (fire == FireState.FEEDING) {
             gate.open();
             intake.runIntakeForShooting();
             shooter.runPreshooter();
-        } else {
-            gate.close();
-            if (ejecting) {
-                intake.runOuttake();
-                shooter.preshooterForOuttake();
-            } else if (spinUpHeld) {
-                // RB spin-up: keep balls held in the robot until RT fires.
-                intake.runIntakeSlow();
-                shooter.runPreshooterSlow();
-            } else if (collecting) {
-                intake.runIntake();
-                shooter.preshooterForIntake();
-            } else {
-                intake.stop();
-                shooter.stopPreshooter();
-            }
+            return;
         }
 
-        addDriveTelemetry();
+        // RT blocks collection and ejection while waiting. LB overrides LT, RB holds the load.
+        boolean collecting = fire == FireState.IDLE && controls.isIntakeHeld();
+        boolean ejecting = fire == FireState.IDLE && !collecting && controls.isOuttakeHeld();
+        gate.close();
+        if (ejecting) {
+            intake.runOuttake();
+            shooter.preshooterForOuttake();
+        } else if (spinUpHeld) {
+            intake.runIntakeSlow();
+            shooter.runPreshooterSlow();
+        } else if (collecting) {
+            intake.runIntake();
+            shooter.preshooterForIntake();
+        } else {
+            intake.stop();
+            shooter.stopPreshooter();
+        }
+    }
+
+    private void addMechanismTelemetry(boolean shooterAlwaysOn, FireState fire) {
         telemetry.addData("Shooter", shooter.isAvailable() ? "ready" : "no hardware - shooting disabled");
         telemetry.addData("Shooter activation", shooterAlwaysOn ? "Always on" : "R1 / R2");
         telemetry.addData("Shooter Distance Mode", ShotSpeedCalibration.status(getCellDistanceIn()));
@@ -141,12 +172,8 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
         telemetry.addData("Intake Power Actual", intake.getPower());
         telemetry.addData("Splitter Position Command", intake.getSplitterPosition());
         telemetry.addData("Blocker Position Command", blocker.getCommandedPosition());
-        telemetry.addData("Fire", !fireHeld ? "-"
-                : gateOpen ? "gate open, feeding"
-                : turretOutOfRange ? "CELL outside turret range - turn the robot"
-                : "waiting for shooter speed");
+        telemetry.addData("Fire", fire.message);
         telemetry.addData("Gate Position Command", gate.getPosition());
-        telemetry.update();
     }
 
     protected void beforeDriveRun() {
@@ -166,12 +193,13 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
 
     @Override
     public final void end() {
-        turret.release();
-        CommandScheduler.getInstance().cancelAll();
-        stopDrive();
-        shooter.stop();
-        intake.stop();
-        intake.retractSplitter();
-        gate.close();
+        StopActions.runAll(
+                turret::release,
+                () -> CommandScheduler.getInstance().cancelAll(),
+                this::stopDrive,
+                shooter::stop,
+                intake::stop,
+                intake::retractSplitter,
+                gate::close);
     }
 }

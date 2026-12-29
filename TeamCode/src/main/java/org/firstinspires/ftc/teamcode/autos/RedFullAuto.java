@@ -1,37 +1,15 @@
 package org.firstinspires.ftc.teamcode.autos;
 
 import com.bylazar.configurables.annotations.Configurable;
-import com.pedropathing.api.Paths;
-import com.pedropathing.math.Pose;
-import com.pedropathing.paths.Path;
-import com.pedropathing.paths.interpolator.Interpolator;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.seattlesolvers.solverslib.command.Command;
-import com.seattlesolvers.solverslib.command.InstantCommand;
-import com.seattlesolvers.solverslib.command.SequentialCommandGroup;
-import com.seattlesolvers.solverslib.command.WaitCommand;
 
-import org.firstinspires.ftc.teamcode.autos.Points.Red;
 import org.firstinspires.ftc.teamcode.utils.Alliance;
 
-/**
- * Red max routine. Field points live in {@link Points.Red} (team RED field frame):
- * <ol>
- * <li>START → SHOOT_1, wait until the robot is on the point, shoot the preload.</li>
- * <li>SHOOT_1 → FLOWER_PREP_1 lowering the splitter on the way; FLOWER_PREP_1 → FLOWER_1,
- *     collect.</li>
- * <li>FLOWER_1 → SHOOT_2; wait until on the point, wait WAIT_BEFORE_SHOOT_2_SECONDS, shoot.</li>
- * <li>SHOOT_2 → FLOWER_PREP_2 → FLOWER_2, collect.</li>
- * <li>FLOWER_2 → SHOOT_2; wait until on the point, wait WAIT_BEFORE_SHOOT_2_SECONDS, shoot.</li>
- * <li>SHOOT_2 → STOP_1 (PARK).</li>
- * </ol>
- * The splitter stays down through collection and retracts when the final park path starts.
- * The intake runs during collection and shooting, and slowly while carrying pollen. Everything before the park drive is cut off
- * PARK_RESERVE_SECONDS before the end so PARK always gets its time.
- */
+/** Red timing for {@link FullAuto}. Set in Panels before INIT. */
 @Configurable
 @Autonomous(name = "Red Full Auto", group = "Red", preselectTeleOp = "Field-Centric")
-public final class RedFullAuto extends BaseAuto {
+public final class RedFullAuto extends FullAuto {
     public static double SHOOT_SECONDS = 2;
     // Time stopped at each FLOWER with the intake on (the splitter is already down by then).
     public static double FLOWER_SECONDS = 2.0;
@@ -47,98 +25,8 @@ public final class RedFullAuto extends BaseAuto {
     }
 
     @Override
-    protected Pose startPose() {
-        return redPose(Red.START);
-    }
-
-    @Override
     protected Command buildRoutine() {
-        Pose start1 = startPose();
-        Pose shoot1 = redPose(Red.SHOOT_1);
-        Pose flowerPrep1 = redPose(Red.FLOWER_PREP_1);
-        Pose flower1 = redPose(Red.FLOWER_1);
-        Pose shoot2 = redPose(Red.SHOOT_2);
-        Pose flowerPrep2 = redPose(Red.FLOWER_PREP_2);
-        Pose flower2 = redPose(Red.FLOWER_2);
-        Pose park = redPose(Red.STOP_1);
-
-        Path start1ToShoot1 = line(start1, shoot1);
-        Path shoot1ToFlowerPrep1 = curve(shoot1, redPose(Red.SHOOT_1_TO_FLOWER_PREP_1_CTRL), flowerPrep1,
-                Interpolator.linear(shoot1.heading(), Math.toRadians(180)));
-        Path flowerPrep1ToFlower1 = line(flowerPrep1, flower1,
-                Interpolator.constant(Math.toRadians(180)));
-        Path flower1ToShoot2 = Paths.curve(flower1,
-                redPose(Red.FLOWER_1_TO_SHOOT_2_CTRL_A),
-                redPose(Red.FLOWER_1_TO_SHOOT_2_CTRL_B), shoot2)
-                .heading(Interpolator.piecewise()
-                        .until(0.3,
-                                Interpolator.linear(flower1.heading(), shoot2.heading()))
-                        .until(1.0, Interpolator.constant(shoot2.heading())));
-        Path shoot2ToFlowerPrep2 = line(shoot2, flowerPrep2);
-        Path flowerPrep2ToFlower2 = line(flowerPrep2, flower2,
-                Interpolator.constant(Math.toRadians(90)));
-        // Headings go from each point's heading to the next one's.
-        Path flower2ToShoot2 = line(flower2, shoot2);
-        Path shoot2ToPark = line(shoot2, park);
-
-        return new SequentialCommandGroup(
-                untilSecondsLeft(new SequentialCommandGroup(
-                        intakeSlow(),
-                        // 1. Preload at shooting position 1.
-                        spinUp(),
-                        new SequentialCommandGroup(
-                                follow(start1ToShoot1),
-                                settleAt(shoot1),
-                                shoot(SHOOT_SECONDS)),
-                        // 2. FLOWER 1: splitter down on the way to the prep point.
-                        lowerSplitterWhileFollowing(shoot1ToFlowerPrep1, DEFAULT_PATH_TIMEOUT_MS),
-                        collectAtFlower(flowerPrep1ToFlower1),
-                        // 3. Shooting position 2 (the splitter stays down).
-                        spinUp(),
-                        new SequentialCommandGroup(
-                                follow(flower1ToShoot2, PATH_SPEED_FRACTION, LONG_PATH_TIMEOUT_MS),
-                                settleAt(shoot2),
-                                new WaitCommand((long) (WAIT_BEFORE_SHOOT_2_SECONDS * 1000)),
-                                shoot(SHOOT_SECONDS)),
-                        // 4. FLOWER 2 (the splitter is still down).
-                        follow(shoot2ToFlowerPrep2),
-                        collectAtFlower(flowerPrep2ToFlower2),
-                        // 5. Back to shooting position 2.
-                        spinUp(),
-                        new SequentialCommandGroup(
-                                follow(flower2ToShoot2),
-                                settleAt(shoot2),
-                                new WaitCommand((long) (WAIT_BEFORE_SHOOT_2_SECONDS * 1000)),
-                                shoot(SHOOT_SECONDS))), PARK_RESERVE_SECONDS),
-                // If the cutoff hit before a shoot() finished, the flywheel is still spinning.
-                new InstantCommand(shooter::stop, shooter),
-                intakeOff(),
-                // 6. Retract while driving to PARK.
-                retractSplitter(),
-                follow(shoot2ToPark, PATH_SPEED_FRACTION, LONG_PATH_TIMEOUT_MS)) {
-            @Override
-            public void end(boolean interrupted) {
-                super.end(interrupted);
-                // Stop the intake even if the routine was interrupted during collection.
-                shooter.stop();
-                intake.stop();
-            }
-        };
-    }
-
-    /** Collects at the FLOWER after deployment was commanded on approach. */
-    private Command collectAtFlower(Path path) {
-        return new SequentialCommandGroup(
-                intakeOn(),
-                follow(path),
-                new WaitCommand((long) (FLOWER_SECONDS * 1000)),
-                intakeSlow());
-    }
-
-    /** Commands deployment before following the approach path. */
-    private Command lowerSplitterWhileFollowing(Path path, long timeoutMs) {
-        return new SequentialCommandGroup(
-                deploySplitter(),
-                follow(path, PATH_SPEED_FRACTION, timeoutMs));
+        return buildFull(SHOOT_SECONDS, FLOWER_SECONDS, WAIT_BEFORE_SHOOT_2_SECONDS,
+                LONG_PATH_TIMEOUT_MS, PARK_RESERVE_SECONDS);
     }
 }

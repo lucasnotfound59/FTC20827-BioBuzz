@@ -16,11 +16,16 @@ Compiling proves the code builds. It does not prove deployment, sensor calibrati
 
 ## Hardware names
 
-Motors `frontLeft`, `frontRight`, `backLeft`, `backRight`, `shooterLeft`, `shooterRight`, `intake`; positional servos `gate`, `splitter` and `blocker`; OctoQuad MK2 `octoquad` (type OctoQuadFTC).
+| Device | Hardware map names |
+| --- | --- |
+| Drive motors | `frontLeft`, `frontRight`, `backLeft`, `backRight` |
+| Mechanism motors | `shooterLeft`, `shooterRight`, `preShooter`, `intake` |
+| Positional servos | `gate`, `turret`, `splitterLeft`, `splitterRight`, `blocker` |
+| OctoQuad MK2 (OctoQuadFTC) | `octoquad` |
 
 The gate servo is an Axon MINI MK2. `Gate` sets its PWM range to 500–2500 µs.
 
-Configure `splitter` as a positional Servo. Set `Intake.SPLITTER_DEPLOY_POSITION` and `Intake.SPLITTER_RETRACT_POSITION` in Panels for the installed linkage. The starting values are 0.6 and 0.4. INIT and STOP command the retracted position. In TeleOp, each Y press toggles between the two positions. AUTO commands deployment on approach to the FLOWER and retraction for parking.
+The splitter moves only when both `splitterLeft` and `splitterRight` are configured. Set `Intake.SPLITTER_DEPLOY_POSITION` and `Intake.SPLITTER_RETRACT_POSITION` in Panels for the installed linkage. The defaults are defined in `subsystems/Intake.java`. INIT and STOP command the retracted position. In TeleOp, each Y press toggles between the two positions. AUTO commands deployment on approach to the FLOWER and retraction for parking.
 
 The `blocker` servo deploys to `Blocker.DEPLOY_POSITION` at TeleOp START and the operator then moves it with gamepad 2 right stick Y (`Blocker.MANUAL_POSITION_PER_SECOND`); without gamepad 2 it stays at the deployed position.
 
@@ -31,6 +36,8 @@ The drive motor names and directions live in one place, the constants at the top
 Before Pedro follower tuning is complete, use `Drive` with `DriveCommand` for direct manual driving. Its robot-centric constructor needs no localizer. For field-centric driving, also construct `Localizer`, establish its field pose, and use the localizer constructor of `DriveCommand`. The OctoQuad setup and localization still need calibration; this stage does not require Foresight/path-following tuning. Install the command as the drive subsystem's default command in a dedicated `CommandOpMode` or a `BaseDriveTeleOp` subclass. The current `RobotCentricDrive` and `FieldCentricDrive` entries both use Pedro, so they are the later-stage entries rather than ready-made direct-drive entries.
 
 After tuning and verifying Pedro, use its follower for manual drive, path following and localization together. Autonomous wraps it in the `PathFollower` subsystem, whose `periodic()` updates it through the scheduler. `PedroDriveTeleOp` owns the raw follower and updates it explicitly once per running loop. These are intentional lifecycle choices. Never construct `Drive` or standalone `Localizer` alongside a Pedro follower in the same OpMode, because they would claim the same hardware. Do not update the same follower both manually and through subsystem `periodic()`.
+
+At STOP, both drive TeleOps and autonomous routines use `StopActions.runAll` to attempt each listed shutdown step in order. If a step throws a runtime exception, the remaining steps still run. The first exception is rethrown with later failures attached. This also applies to the AUTO end guard.
 
 ## Team coding conventions
 
@@ -63,9 +70,9 @@ Driver uses gamepad 1; the operator controls (turret, blocker, drive frame) use 
 
 Holding RT takes priority over intake and outtake. Once the flywheel reaches the gate-opening speed, the gate opens and the intake feeds balls. If the speed drops below the threshold, the gate closes and feeding pauses until the flywheel recovers. Releasing RT closes the gate, stops the preshooter, and returns intake control to LB and LT. Keep holding RB to keep the flywheel spinning. If LB and LT are both held, LB takes priority.
 
-Configure the feeder motor as `preshooter` in the Robot Controller hardware configuration. The preshooter runs alongside the intake during shooting feed in TeleOp and Auto.
+The `preShooter` motor runs alongside the intake during shooting in TeleOp and AUTO. A missing feeder disables only that motor.
 
-The shooter is optional hardware: with `shooter` / `shooterRight` / `preShooter` disconnected (mechanism removed for maintenance or turret-only testing) the TeleOps and Autos still run. The missing parts no-op and `canOpenGate()` stays false so the gate never feeds. In AUTO every `shoot(...)` step is skipped (otherwise its wait for `canOpenGate()` would stall the routine at the first shooting point), so the paths still run; INIT shows the warning `Shooter hardware missing`. TeleOp and AUTO telemetry show `Shooter: no hardware - ...` instead of the usual `ready`.
+If either `shooterLeft` or `shooterRight` is missing, `Shooter.isAvailable()` and `canOpenGate()` return false. AUTO skips each `shoot(...)` step so the paths can still run, and INIT reports `Shooter hardware missing`. Both TeleOp and AUTO report the missing hardware in telemetry.
 
 Both TeleOp and AUTO set the flywheel target from the robot's distance to the CELL it is aiming at (not the field centre), via `utils/ShotSpeedCalibration`: piecewise linear interpolation between any number of measured `distance-in:ticks/s` pairs in `POINTS`. `POINTS` is empty until the pairs are measured against CELL distance, so the flywheel currently uses the fixed `SHOOT_VELOCITY` (1450). Outside the calibrated range the nearest endpoint is used; a missing pose, fewer than two valid points, or `ENABLED = false` fall back to the fixed `SHOOT_VELOCITY`. TeleOp passes the distance to the selected CELL; AUTO passes the distance from the current pose to `aimTarget` — the target keeps tracking while the flywheel is spun up, including paths from a FLOWER to a shooting point. Target changes within `VELOCITY_RESET_THRESHOLD` (ticks/s) do not reset the PID state. Calibrate the points on the robot in Panels (after a full install or app restart so Panels picks up new fields). With `Shooter.TELEOP_ALWAYS_ON = true` the TeleOp flywheel instead holds the fixed `SHOOT_VELOCITY` for the whole match (no RB/RT spin-up, no distance interpolation); RT still gates feeding.
 
@@ -109,7 +116,18 @@ Prefer one set of RED points in `Points.Red`. `Points.Blue` derives each point b
 
 Keep independent alliance tuning available when one point needs a different field value. `Points.Point` implements `PoseSource` and converts degrees to a pose without rotating it. To make one BLUE point independent, replace its derived declaration in `Points.Blue` with a `Point` containing BLUE field coordinates; add `@Configurable` to that class and expose the point as `public static Point` if Panels tuning is needed. Continue passing it through `bluePose(...)`, which checks the own-side margin without rotating it. Other BLUE points can remain derived. The BLUE-authored `pose(...)` / `Alliance.fromBlue(...)` workflow remains available for routines intentionally authored that way.
 
-Red/Blue Full, Least, Cooperation Up, Cooperation Down and Leave are separate Driver Station entries. BLUE also has Shoot 1, Delayed Leave and Cooperation Down Park variants. Read each class's `buildRoutine()` for the actual sequence, timing and heading profiles. Route-editor reference files live in the repository's `auto-pp-json/` directory; Java `Points` and routine definitions determine runtime paths.
+Each alliance has separate Driver Station entries and Panels timing fields for the four shared scoring routes. Edit the Red or Blue entry for timing and its shared class for the path and command order.
+
+| Shared class | Scoring sequence | Park |
+| --- | --- | --- |
+| `FullAuto` | Preload at SHOOT_1, then both FLOWER loads at SHOOT_2 | STOP_1 |
+| `LeastAuto` | Preload at SHOOT_2 with partner waits | STOP_2 |
+| `CooperationUpAuto` | Preload and FLOWER_2 at SHOOT_2 | STOP_2 |
+| `CooperationDownAuto` | Preload, GARDEN and FLOWER_1 at SHOOT_1 | STOP_1 |
+
+Each `alliancePose(red, blue)` call selects one field pose during INIT. Full keeps fixed RED collection headings (180° for FLOWER_1 and 90° for FLOWER_2), while BLUE reads the waypoint headings.
+
+Both alliances also have Leave entries. BLUE has Shoot 1, Delayed Leave and Cooperation Down Park variants. Route-editor reference files live in `auto-pp-json/`. The Java points and routines determine the paths used at runtime.
 
 Collection uses `Intake.INTAKE_POWER`, loaded transport uses the shared `Intake.INTAKE_SLOW_POWER` via `intakeSlow()`, and shooting feed uses `Intake.SHOOT_INTAKE_POWER`. Keep these parameters in `Intake`, including for Blue Shoot 1. Routine-specific waits, shoot windows and parking reserves stay with the routine. Most scoring routines reserve parking time with `untilSecondsLeft(...)`; `BaseAuto` also stops all mechanisms at its end guard.
 

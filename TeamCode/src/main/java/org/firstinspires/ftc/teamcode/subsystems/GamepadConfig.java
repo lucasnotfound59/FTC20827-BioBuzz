@@ -87,12 +87,12 @@ public final class GamepadConfig {
         return gamepad1.a;
     }
 
-    /** B: drive to the first shooting position (Field-Centric only). */
+    /** B: drive to the SHOOT_1 distance from the current CELL. */
     public boolean isDriveToShoot1Held() {
         return gamepad1.b;
     }
 
-    /** X: drive to the second shooting position (Field-Centric only). */
+    /** X: drive to the SHOOT_2 distance from the current CELL. */
     public boolean isDriveToShoot2Held() {
         return gamepad1.x;
     }
