@@ -15,6 +15,7 @@ import com.seattlesolvers.solverslib.command.CommandScheduler;
 import com.seattlesolvers.solverslib.command.InstantCommand;
 import com.seattlesolvers.solverslib.command.RunCommand;
 import com.seattlesolvers.solverslib.command.SequentialCommandGroup;
+import com.seattlesolvers.solverslib.command.WaitCommand;
 import com.seattlesolvers.solverslib.command.WaitUntilCommand;
 import com.seattlesolvers.solverslib.pedroCommand.FollowPathCommand;
 import com.seattlesolvers.solverslib.pedroCommand.TurnToCommand;
@@ -279,6 +280,11 @@ public abstract class BaseAuto extends CommandOpMode {
         return p;
     }
 
+    /** Both entries are already in the field frame. Only resolve and check our own side. */
+    protected final Pose alliancePose(Points.Point red, Points.PoseSource blue) {
+        return alliance == Alliance.RED ? redPose(red) : bluePose(blue);
+    }
+
     /** Straight line, heading interpolated from start to end. */
     protected final Path line(Pose start, Pose end) {
         return Paths.line(start, end).linear(start, end);
@@ -366,6 +372,26 @@ public abstract class BaseAuto extends CommandOpMode {
      */
     protected final Command untilSecondsLeft(Command command, double secondsLeft) {
         return command.interruptOn(() -> secondsLeft() <= secondsLeft);
+    }
+
+    protected static Command waitSeconds(double seconds) {
+        return new WaitCommand((long) (Math.max(0.0, seconds) * 1000));
+    }
+
+    /** Full and Least also stop the shooter and intake if the entire routine is cancelled mid-cycle. */
+    protected final Command scoreThenPark(Command scoring, double reserveSeconds, Command park) {
+        return new SequentialCommandGroup(
+                untilSecondsLeft(scoring, reserveSeconds),
+                // The cutoff can interrupt spin-up before shoot() gets to stop it.
+                new InstantCommand(shooter::stop, shooter),
+                intakeOff(),
+                retractSplitter(),
+                park) {
+            @Override
+            public void end(boolean interrupted) {
+                StopActions.runAll(() -> super.end(interrupted), shooter::stop, intake::stop);
+            }
+        };
     }
 
     protected final Command spinUp() {
