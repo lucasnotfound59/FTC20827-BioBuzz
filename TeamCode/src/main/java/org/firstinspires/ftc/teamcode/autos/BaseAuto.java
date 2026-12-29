@@ -28,6 +28,7 @@ import org.firstinspires.ftc.teamcode.subsystems.Turret;
 import org.firstinspires.ftc.teamcode.utils.Alliance;
 import org.firstinspires.ftc.teamcode.utils.AutoHandoff;
 import org.firstinspires.ftc.teamcode.utils.ShotSpeedCalibration;
+import org.firstinspires.ftc.teamcode.utils.StopActions;
 
 import java.util.LinkedHashSet;
 import java.util.Locale;
@@ -154,7 +155,6 @@ public abstract class BaseAuto extends CommandOpMode {
     public final void run() {
         if (!endGuardTripped && secondsLeft() <= END_GUARD_SECONDS) {
             endGuardTripped = true;
-            CommandScheduler.getInstance().cancelAll();
             stopAll();
         }
         super.run();
@@ -199,28 +199,19 @@ public abstract class BaseAuto extends CommandOpMode {
 
     @Override
     public final void end() {
-        // Lets the Field-Centric TeleOp keep "forward = away from the drivers".
-        AutoHandoff.record(follower.getPose(), alliance);
-        CommandScheduler.getInstance().cancelAll();
-        stopAll();
+        // Preserve the pose for TeleOp, but a localizer failure must not skip shutdown.
+        StopActions.runAll(() -> AutoHandoff.record(follower.getPose(), alliance), this::stopAll);
     }
 
-    /** Attempts every stop even if one of them throws, then rethrows the first failure. */
     private void stopAll() {
-        Runnable[] stops = {turret::release, follower::stop, shooter::stop, intake::stop, intake::retractSplitter, gate::close};
-        RuntimeException failure = null;
-        for (Runnable stop : stops) {
-            try {
-                stop.run();
-            } catch (RuntimeException e) {
-                if (failure == null) {
-                    failure = e;
-                }
-            }
-        }
-        if (failure != null) {
-            throw failure;
-        }
+        StopActions.runAll(
+                () -> CommandScheduler.getInstance().cancelAll(),
+                turret::release,
+                follower::stop,
+                shooter::stop,
+                intake::stop,
+                intake::retractSplitter,
+                gate::close);
     }
 
     private void addPoseTelemetry() {
@@ -451,11 +442,8 @@ public abstract class BaseAuto extends CommandOpMode {
                 }, shooter, gate, intake).withTimeout((long) (Math.max(0.0, feedSeconds) * 1000))) {
             @Override
             public void end(boolean interrupted) {
-                super.end(interrupted);
                 // Collection and loaded transport commands choose the next intake power.
-                intake.stop();
-                gate.close();
-                shooter.stop();
+                StopActions.runAll(() -> super.end(interrupted), intake::stop, gate::close, shooter::stop);
             }
         };
     }

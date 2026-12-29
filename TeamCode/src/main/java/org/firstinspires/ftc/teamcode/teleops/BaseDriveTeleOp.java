@@ -12,6 +12,7 @@ import org.firstinspires.ftc.teamcode.subsystems.Intake;
 import org.firstinspires.ftc.teamcode.subsystems.Shooter;
 import org.firstinspires.ftc.teamcode.subsystems.Turret;
 import org.firstinspires.ftc.teamcode.utils.ShotSpeedCalibration;
+import org.firstinspires.ftc.teamcode.utils.StopActions;
 
 /** Shared hardware, controls, and lifecycle for drive TeleOps. */
 public abstract class BaseDriveTeleOp extends CommandOpMode {
@@ -166,12 +167,13 @@ public abstract class BaseDriveTeleOp extends CommandOpMode {
 
     @Override
     public final void end() {
-        turret.release();
-        CommandScheduler.getInstance().cancelAll();
-        stopDrive();
-        shooter.stop();
-        intake.stop();
-        intake.retractSplitter();
-        gate.close();
+        StopActions.runAll(
+                turret::release,
+                () -> CommandScheduler.getInstance().cancelAll(),
+                this::stopDrive,
+                shooter::stop,
+                intake::stop,
+                intake::retractSplitter,
+                gate::close);
     }
 }
